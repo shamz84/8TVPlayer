@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8TV Player privacy policy</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1f24; --muted: #57606a; --link: #0b57d0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f141a; --fg: #e6edf3; --muted: #9da7b3; --link: #8ab4f8; } }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0 16px; }
+  main { max-width: 760px; margin: 40px auto 64px; }
+  h1 { font-size: 1.8rem; margin-bottom: 0.2rem; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  p.meta { color: var(--muted); margin-top: 0; }
+  a { color: var(--link); }
+  li { margin: 0.3rem 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>8TV Player privacy policy</h1>
+<p class="meta">Last updated 30 November 2026</p>
+
+<p>8TV Player is an Android app for TVs and phones that plays IPTV playlists the user provides. It contains no content of its own. This policy explains what the app does with information.</p>
+
+<h2>Summary</h2>
+<ul>
+  <li>The app has no accounts of its own, no advertising, no analytics and no crash reporting.</li>
+  <li>Your playlists, provider details, viewing history and settings are stored on your device, encrypted where they include credentials.</li>
+  <li>If you turn on <strong>watch sync</strong>, your viewing state is stored in a hidden app folder in <em>your own</em> Google Drive. The developer cannot see it.</li>
+  <li>Nothing is sold or shared with anyone.</li>
+</ul>
+
+<h2>Information stored on your device</h2>
+<ul>
+  <li>The playlist source you enter (a Google Drive file ID or a playlist link) and the provider account found in it. These are kept in encrypted storage.</li>
+  <li>Channel lists, the TV guide, film and series catalogues, favourites, resume positions, watched status, recent channels and settings.</li>
+  <li>A parental PIN, if you set one, stored as a salted hash.</li>
+</ul>
+<p>The app's data is excluded from Android device backups. Removing a playlist or the app deletes its data from the device.</p>
+
+<h2>Services the app contacts</h2>
+<ul>
+  <li><strong>Your playlist source and IPTV provider</strong>, to download the playlist, guide, catalogue and streams you choose.</li>
+  <li><strong>TV guide sources</strong>, either your provider's guide, a curated guide hosted on GitHub, or a guide address you enter.</li>
+  <li><strong>TMDB (The Movie Database)</strong>, for the weekly trending films and shows and their artwork. Only requests for those public lists and images are sent; nothing about your playlist or viewing.</li>
+  <li><strong>TheIntroDB</strong>, for skip-intro and credits markers. Only the TMDB identifier and the season and episode number are sent.</li>
+  <li><strong>Google</strong>, only if you turn on watch sync (see below).</li>
+</ul>
+<p>These services receive your device's IP address as part of any internet request and apply their own privacy policies.</p>
+
+<h2>Watch sync and Google user data</h2>
+<p>Watch sync is optional. When you choose <em>Settings → App → Watch sync → Set up watch sync</em>, the TV shows a code that you approve on your phone with Google. The app asks only for:</p>
+<ul>
+  <li><code>drive.appdata</code>: a hidden folder in your Google Drive that only 8TV Player can use. The app cannot see, open or change any of your other Drive files.</li>
+  <li><code>openid</code> and <code>email</code>: your account email, shown in Settings so you know which account is syncing.</li>
+</ul>
+<p>The app stores one small file per playlist in that hidden folder. It holds the identifiers of films and episodes you favourited or watched, resume positions, watched flags, chosen versions, and when each changed. It never contains your playlist link, provider credentials or stream addresses. Other TVs signed in to the same Google account read and update the same file.</p>
+<p>The Google sign-in is stored encrypted on the device. The app uses Google user data only to provide watch sync to you. It does not transfer it to anyone, use it for advertising, or let people read it. 8TV Player's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>Removing your data</h2>
+<ul>
+  <li><strong>On a device:</strong> Settings → App → Watch sync → Sign out, or remove the playlist or the app.</li>
+  <li><strong>From Google:</strong> remove 8TV Player at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. To delete the shared file too, open Google Drive on the web, go to Settings → Manage apps → 8TV Player → Options → Delete hidden app data.</li>
+</ul>
+
+<h2>Children</h2>
+<p>The app is not directed at children. A parental PIN can lock playlists and groups.</p>
+
+<h2>Changes and contact</h2>
+<p>Changes to this policy will be published on this page. For questions, open an issue at <a href="https://github.com/shamz84/8TVPlayer/issues">github.com/shamz84/8TVPlayer/issues</a>.</p>
+</main>
+</body>
+</html>
