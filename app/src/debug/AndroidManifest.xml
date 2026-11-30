@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only manifest overlay: the U6 playback harness. Not present in release builds. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          adb shell am start -n app.playlistplayer/.DebugPlaybackActivity with string extra "url"
+          (see DebugPlaybackActivity KDoc for all extras).
+          Exported so `adb shell am start` works on retail Fire TV builds; this overlay exists only in debug APKs.
+        -->
+        <activity
+            android:name=".DebugPlaybackActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true" />
+    </application>
+
+</manifest>
