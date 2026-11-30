@@ -109,7 +109,7 @@ Updated: 2026-11-30
 4. Older device checks: D-pad focus restoration, PIN pad, 4K HEVC/HDR output, tunneling and frame-rate switching, catch-up landing within ±1 min, rotation on phone.
 5. Candidate skip/picture follow-ups, not yet implemented: visible TheIntroDB credit, Settings toggle for skip prompts, persistent span cache, IntroDB (IMDb) fallback, and controls for changing picture format during live playback. Verify external-service terms/rate limits before adding integrations.
 6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented. User reported 2026-11-30 that the guide works on 0.1.9 and that 12 h works better; the default is now 12 h (uncommitted).
-7. Household watch sync: implemented 2026-11-30 (uncommitted, not in a release yet). Setup: `tools/household-sync/README.md` (deploy `Code.gs`, `household_sync_setup.py`, rebuild playlists). Then build a release, install, and confirm on two TVs that watched/progress/favourites/picks cross over and that removals propagate.
+7. Watch sync (household): in-app Google sign-in implemented 2026-11-30 for 0.2.0. The owner must first create the Google OAuth client (`android/docs/watch-sync-setup.md`) and add it to `local.properties`; then build, install, sign in on two TVs with the same Google account and confirm watched/progress/favourites/picks and removals cross over.
 8. Open a PR when ready.
 
 ## Known issues

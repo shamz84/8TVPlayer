@@ -1,5 +1,6 @@
 package app.playlistplayer.feature.settings
 
+import app.playlistplayer.core.sync.household.GoogleSession
 import app.playlistplayer.feature.playlists.PlaylistsUiState
 
 /** A selectable language for the preference list. [code] is the provider code the comparator uses. */
@@ -83,6 +84,16 @@ sealed interface SettingsMessage {
 
     data class HouseholdSyncFailed(val playlistId: Long) : SettingsMessage
 
+    data object WatchSyncSignedIn : SettingsMessage
+
+    data object WatchSyncDenied : SettingsMessage
+
+    data object WatchSyncExpired : SettingsMessage
+
+    data object WatchSyncFailed : SettingsMessage
+
+    data object WatchSyncSignedOut : SettingsMessage
+
     /** The test before saving failed; nothing was saved. */
     data class OverrideNotSaved(val playlistId: Long, val result: OverrideTestResult) : SettingsMessage
 
@@ -148,4 +159,15 @@ data class SettingsUiState(
     val message: SettingsMessage? = null,
     /** A reset is running. */
     val resetting: Boolean = false,
+    val watchSync: WatchSyncUiState = WatchSyncUiState(),
 )
+
+/** Watch sync in Settings → App. [signIn] is set while a code is shown and waiting for approval. */
+data class WatchSyncUiState(
+    val account: GoogleSession.State = GoogleSession.State.Unavailable,
+    val signIn: WatchSyncCode? = null,
+    val syncing: Boolean = false,
+)
+
+/** "Go to [url] and enter [userCode]". */
+data class WatchSyncCode(val userCode: String, val url: String)

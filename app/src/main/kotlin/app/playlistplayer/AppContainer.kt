@@ -1,5 +1,7 @@
 package app.playlistplayer
 
+import app.playlistplayer.core.network.google.DeviceCode
+import app.playlistplayer.feature.settings.WatchSyncAccount
 import app.playlistplayer.core.database.TrendingStore
 import app.playlistplayer.core.network.tmdb.TmdbClient
 import app.playlistplayer.core.network.tmdb.TmdbConfig
@@ -62,8 +64,12 @@ import app.playlistplayer.core.sync.epg.EpgSyncWorker
 import app.playlistplayer.core.sync.epg.EpgSyncWorkerFactory
 import app.playlistplayer.core.sync.epg.EpgSyncer
 import app.playlistplayer.core.sync.epg.GuideFreshness
+import app.playlistplayer.core.model.SourceReference
+import app.playlistplayer.core.network.google.GoogleDeviceAuth
+import app.playlistplayer.core.network.household.DriveAppDataClient
+import app.playlistplayer.core.sync.household.DriveHouseholdRemote
+import app.playlistplayer.core.sync.household.GoogleSession
 import app.playlistplayer.core.sync.household.HouseholdSyncer
-import app.playlistplayer.core.network.household.HouseholdSyncClient
 import app.playlistplayer.core.sync.epg.NowNextRepository
 import app.playlistplayer.core.sync.platform.AndroidLogSink
 import app.playlistplayer.core.sync.platform.AppSignature
@@ -382,7 +388,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
             onRemoved = { id -> onPlaylistRemoved(id) },
             logger = logger.withTag("Playlists"),
             rescheduleGuides = { hours -> rescheduleGuides(hours) },
-            householdConfigured = { id -> secureStore.householdSync(id) != null },
+            householdConfigured = { id -> googleSession.isSignedIn() && secureStore.sourceReference(id) != null },
             householdState = { id -> userDataStore.observeHouseholdSyncStates().map { rows -> rows.firstOrNull { it.playlistId == id } } },
             syncHousehold = { id -> householdSyncer.sync(id) is HouseholdSyncer.Outcome.Synced },
         )
@@ -437,19 +443,41 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
     }
 
     /** Household watch sync: shared film/show watched, progress, favourites and picks (2026-11-30). */
+    /** Google sign-in for watch sync (code on the TV, approve on a phone). */
+    val googleSession: GoogleSession by lazy {
+        GoogleSession(
+            secureStore,
+            GoogleDeviceAuth(okHttpClient, BuildConfig.GOOGLE_OAUTH_CLIENT_ID, BuildConfig.GOOGLE_OAUTH_CLIENT_SECRET),
+        )
+    }
+
     val householdSyncer: HouseholdSyncer by lazy {
         HouseholdSyncer(
             userData = userDataStore,
-            config = { id -> secureStore.householdSync(id) },
-            relay = HouseholdSyncClient(okHttpClient),
+            remote = DriveHouseholdRemote(googleSession, DriveAppDataClient(okHttpClient)),
+            fileName = { id -> watchListFileName(id) },
+            isSignedIn = { googleSession.isSignedIn() },
             logger = logger.withTag("HouseholdSync"),
         )
     }
 
+    /**
+     * The shared list's file name for a playlist: a hash of its source (Drive file id or M3U URL),
+     * so every TV on the same playlist finds the same file and the source itself never leaves the TV.
+     */
+    private suspend fun watchListFileName(playlistId: Long): String? {
+        val canonical = when (val source = secureStore.sourceReference(playlistId) ?: return null) {
+            is SourceReference.Drive -> "drive:" + source.fileId
+            is SourceReference.M3uUrl -> "m3u:" + source.url.trim()
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return "watch-" + digest.joinToString("") { "%02x".format(it) }.take(32) + ".json"
+    }
+
     private suspend fun syncHouseholds() {
         try {
-            val ids = playlistStore.playlists().map { it.id }.filter { secureStore.householdSync(it) != null }
-            if (ids.isNotEmpty()) householdSyncer.syncAll(ids)
+            if (!googleSession.isSignedIn()) return
+            householdSyncer.syncAll(playlistStore.playlists().map { it.id })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -459,11 +487,12 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
 
     /**
      * While the app is on screen (call from `repeatOnLifecycle(STARTED)`): syncs every playlist with
-     * a household key now and every [HouseholdSyncer.CHECK_INTERVAL_MS]; when the app leaves the
+     * watch sync signed in now and every [HouseholdSyncer.CHECK_INTERVAL_MS]; when the app leaves the
      * screen, one last sync sends what was just watched.
      */
     suspend fun keepHouseholdInSync() {
         if (overrides.scheduler != null) return
+        googleSession.load()
         try {
             while (true) {
                 syncHouseholds()
@@ -538,7 +567,23 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
         groups = StoreContentGroupSource(playlistStore, catalogStore),
         allowedFormats = AllowedFormatsSource { id -> catalogStore.accountStatus(id)?.allowedFormatList.orEmpty() },
         resetApp = { resetApp() },
+        watchSync = watchSyncAccount,
     )
+
+    private val watchSyncAccount: WatchSyncAccount by lazy {
+        object : WatchSyncAccount {
+            override val state get() = googleSession.state
+
+            override suspend fun startSignIn() = googleSession.startSignIn()
+
+            override suspend fun completeSignIn(code: DeviceCode) = googleSession.completeSignIn(code)
+
+            override suspend fun signOut() = googleSession.signOut()
+
+            override suspend fun syncNow(): Boolean =
+                householdSyncer.syncAll(playlistStore.playlists().map { it.id }).values.none { it is HouseholdSyncer.Outcome.Failed }
+        }
+    }
 
     fun settingsViewModel(): SettingsViewModel = SettingsViewModel(settingsDependencies())
 

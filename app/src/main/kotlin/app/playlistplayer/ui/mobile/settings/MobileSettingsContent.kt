@@ -1,5 +1,10 @@
 package app.playlistplayer.ui.mobile.settings
 
+import android.net.Uri
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import app.playlistplayer.feature.settings.WatchSyncUiState
+import app.playlistplayer.core.sync.household.GoogleSession
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -754,6 +759,7 @@ private fun LazyListScope.app(state: SettingsUiState, viewModel: SettingsViewMod
             onIncrease = { viewModel.setRefreshInterval(SettingsTexts.step(SettingsTexts.REFRESH_PRESETS_HOURS, sync.refreshIntervalHours, +1)) },
         )
     }
+    item(key = "watch-sync") { WatchSyncCard(state.watchSync, viewModel) }
     item(key = "guide-refresh") {
         StepperRow(
             title = stringResource(R.string.settings_app_guide_refresh_interval),
@@ -863,4 +869,48 @@ internal fun MobilePinPromptDialog(request: PinPromptRequest, onSubmit: (String)
         },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.settings_cancel)) } },
     )
+}
+
+@Composable
+private fun WatchSyncCard(watch: WatchSyncUiState, viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceXs)) {
+        Column(modifier = Modifier.padding(UiTokens.SpaceM), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+            Text(stringResource(R.string.settings_watch_sync_title), style = MaterialTheme.typography.titleMedium)
+            val signIn = watch.signIn
+            when (val account = watch.account) {
+                GoogleSession.State.Unavailable -> Muted(stringResource(R.string.settings_watch_sync_unavailable))
+                GoogleSession.State.SignedOut -> {
+                    Muted(stringResource(R.string.settings_watch_sync_description))
+                    if (signIn == null) {
+                        OutlinedButton(onClick = viewModel::startWatchSyncSignIn) { Text(stringResource(R.string.settings_watch_sync_set_up)) }
+                    }
+                }
+                is GoogleSession.State.SignedIn -> {
+                    Muted(
+                        account.email?.let { stringResource(R.string.settings_watch_sync_signed_in, it) }
+                            ?: stringResource(R.string.settings_watch_sync_signed_in_unknown),
+                        UiTokens.Success,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+                        TextButton(onClick = viewModel::syncWatchListsNow, enabled = !watch.syncing) {
+                            Text(stringResource(if (watch.syncing) R.string.settings_watch_sync_syncing else R.string.settings_watch_sync_sync_now))
+                        }
+                        TextButton(onClick = viewModel::signOutWatchSync) { Text(stringResource(R.string.settings_watch_sync_sign_out)) }
+                    }
+                }
+            }
+            if (signIn != null) {
+                Muted(stringResource(R.string.settings_watch_sync_step, signIn.url))
+                Text(signIn.userCode, style = MaterialTheme.typography.headlineMedium)
+                Muted(stringResource(R.string.settings_watch_sync_waiting))
+                Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(signIn.url))) }
+                    }) { Text(stringResource(R.string.settings_watch_sync_open_page)) }
+                    TextButton(onClick = viewModel::cancelWatchSyncSignIn) { Text(stringResource(R.string.settings_watch_sync_cancel)) }
+                }
+            }
+        }
+    }
 }

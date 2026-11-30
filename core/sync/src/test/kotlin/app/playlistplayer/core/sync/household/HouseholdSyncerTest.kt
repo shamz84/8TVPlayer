@@ -7,9 +7,9 @@ import app.playlistplayer.core.database.UserDataStore
 import app.playlistplayer.core.database.entity.PlaybackProgressEntity
 import app.playlistplayer.core.database.entity.TitlePickEntity
 import app.playlistplayer.core.model.PlaylistSourceType
+import app.playlistplayer.core.network.household.AppDataFile
+import app.playlistplayer.core.network.household.HouseholdDoc
 import app.playlistplayer.core.network.household.HouseholdItem
-import app.playlistplayer.core.network.household.HouseholdRelay
-import app.playlistplayer.core.network.household.HouseholdSyncConfig
 import app.playlistplayer.core.network.household.HouseholdSyncException
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
@@ -18,40 +18,40 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Two TVs sharing one household list through a relay that merges like `tools/household-sync/Code.gs`. */
+/** Two TVs signed in to one Google account, sharing a list file in its app folder. */
 @RunWith(RobolectricTestRunner::class)
 class HouseholdSyncerTest {
-    private val config = HouseholdSyncConfig.of("https://script.google.com/macros/s/test/exec", "k".repeat(43))!!
-
-    /** Newest change per (type, key) wins; returns the full list. */
-    private class FakeRelay : HouseholdRelay {
-        val items = LinkedHashMap<String, HouseholdItem>()
-        val sent = mutableListOf<List<HouseholdItem>>()
+    /** The account's app folder: one file per name. */
+    private class FakeRemote : HouseholdRemote {
+        val files = LinkedHashMap<String, HouseholdDoc>()
+        var writes = 0
         var failWith: HouseholdSyncException? = null
 
-        override suspend fun exchange(config: HouseholdSyncConfig, items: List<HouseholdItem>): List<HouseholdItem> {
+        override suspend fun read(name: String): AppDataFile? {
             failWith?.let { throw it }
-            sent += items
-            for (item in items) {
-                val id = item.t + "|" + item.k
-                val current = this.items[id]
-                if (current == null || item.u > current.u) this.items[id] = item
-            }
-            return this.items.values.toList()
+            return files[name]?.let { AppDataFile(name, it) }
         }
+
+        override suspend fun write(existing: AppDataFile?, name: String, doc: HouseholdDoc) {
+            failWith?.let { throw it }
+            writes++
+            files[name] = doc
+        }
+
+        fun items(): List<HouseholdItem> = files[FILE].let { it?.items.orEmpty() }
     }
 
     private class Tv(val db: AppDatabase, val store: UserDataStore, val playlistId: Long, val syncer: HouseholdSyncer, var now: Long)
 
-    private val relay = FakeRelay()
+    private val remote = FakeRemote()
     private val tvs = mutableListOf<Tv>()
 
-    private fun tv(configured: Boolean = true): Tv = runBlocking {
+    private fun tv(signedIn: Boolean = true): Tv = runBlocking {
         val db = AppDatabase.createInMemory(ApplicationProvider.getApplicationContext())
         val store = UserDataStore(db)
         val id = PlaylistStore(db).createPlaylist("P", PlaylistSourceType.DRIVE, true, 1)
         lateinit var tv: Tv
-        val syncer = HouseholdSyncer(store, config = { if (configured) config else null }, relay = relay, clock = { tv.now })
+        val syncer = HouseholdSyncer(store, remote, fileName = { FILE }, isSignedIn = { signedIn }, clock = { tv.now })
         tv = Tv(db, store, id, syncer, now = 1_000_000)
         tvs += tv
         tv
@@ -87,7 +87,7 @@ class HouseholdSyncerTest {
         assertThat(bedroom.store.isFavourite("CHANNEL", bedroom.playlistId, "s:1")).isFalse()
         assertThat(bedroom.store.pick("s:show")?.versionId).isEqualTo("v4k")
         // Channel favourites never leave the TV.
-        assertThat(relay.items.keys.none { it.contains("CHANNEL") }).isTrue()
+        assertThat(remote.items().none { it.k.contains("CHANNEL") }).isTrue()
     }
 
     @Test
@@ -109,44 +109,65 @@ class HouseholdSyncerTest {
     }
 
     @Test
-    fun laterSyncsOnlySendWhatChanged() = runBlocking<Unit> {
+    fun aListOverwrittenByAnotherTvAtTheSameMomentHealsOnTheNextSync() = runBlocking<Unit> {
         val lounge = tv()
         lounge.watch("s:a", position = 10)
-        lounge.now += HouseholdSyncer.OVERLAP_MS * 3
         lounge.syncer.sync(lounge.playlistId)
+        // Another TV wrote an older copy over it at the same moment.
+        remote.files[FILE] = HouseholdDoc()
 
-        lounge.now += HouseholdSyncer.OVERLAP_MS * 3
-        lounge.watch("s:b", position = 20)
+        lounge.now += 1_000
         lounge.syncer.sync(lounge.playlistId)
+        assertThat(remote.items().map { it.titleKey }).containsExactly("s:a")
+    }
 
-        assertThat(relay.sent.last().map { it.titleKey }).containsExactly("s:b")
+    @Test
+    fun anUnchangedListIsNotWrittenAgain() = runBlocking<Unit> {
+        val lounge = tv()
+        lounge.watch("s:a", position = 10)
+        lounge.syncer.sync(lounge.playlistId)
+        val writes = remote.writes
+        lounge.now += 1_000
+        assertThat(lounge.syncer.sync(lounge.playlistId)).isEqualTo(HouseholdSyncer.Outcome.Synced(sent = 0, applied = 0))
+        assertThat(remote.writes).isEqualTo(writes)
+    }
+
+    @Test
+    fun mergeKeepsTheNewestChangeAndDropsOldRemovals() {
+        val now = HouseholdSyncer.TOMBSTONE_TTL_MS * 2
+        val merged = HouseholdSyncer.merge(
+            remote = listOf(HouseholdItem(t = "pick", k = "a", u = 10, versionId = "old"), HouseholdItem(t = "fav", k = "MOVIE|x", u = 1, d = true)),
+            local = listOf(HouseholdItem(t = "pick", k = "a", u = 20, versionId = "new"), HouseholdItem(t = "pick", k = "b", u = 5, versionId = "v")),
+            now = now,
+        )
+        assertThat(merged.map { it.k to it.versionId }).containsExactly("a" to "new", "b" to "v")
     }
 
     @Test
     fun aFailureIsRecordedAndNothingIsLost() = runBlocking<Unit> {
         val lounge = tv()
         lounge.watch("s:a", position = 10)
-        relay.failWith = HouseholdSyncException("Household sync failed: network error (IOException)", HouseholdSyncException.Reason.NETWORK)
+        remote.failWith = HouseholdSyncException("Watch sync failed: network error (IOException)", HouseholdSyncException.Reason.NETWORK)
 
         val failed = lounge.syncer.sync(lounge.playlistId)
         assertThat(failed).isInstanceOf(HouseholdSyncer.Outcome.Failed::class.java)
         val state = lounge.store.householdSyncState(lounge.playlistId)!!
         assertThat(state.lastFailureAt).isEqualTo(lounge.now)
-        assertThat(state.pushedUpTo).isEqualTo(0)
+        assertThat(state.lastSuccessAt).isNull()
 
-        relay.failWith = null
+        remote.failWith = null
         lounge.now += 1_000
         lounge.syncer.sync(lounge.playlistId)
-        assertThat(relay.items.keys).containsExactly("progress|" + PlaybackProgressEntity.idOf("s:a", 1, 2))
+        assertThat(remote.items().map { it.t + "|" + it.k }).containsExactly("progress|" + PlaybackProgressEntity.idOf("s:a", 1, 2))
         assertThat(lounge.store.householdSyncState(lounge.playlistId)?.lastSuccessAt).isEqualTo(lounge.now)
     }
 
     @Test
-    fun aPlaylistWithoutAKeyIsNotSynced() = runBlocking<Unit> {
-        val lounge = tv(configured = false)
+    fun nothingSyncsWhenSignedOut() = runBlocking<Unit> {
+        val lounge = tv(signedIn = false)
         lounge.watch("s:a", position = 10)
         assertThat(lounge.syncer.sync(lounge.playlistId)).isEqualTo(HouseholdSyncer.Outcome.NotConfigured)
-        assertThat(relay.sent).isEmpty()
+        assertThat(remote.writes).isEqualTo(0)
     }
 
     @Test
@@ -164,5 +185,9 @@ class HouseholdSyncerTest {
         assertThat(snapshot.progress).isEmpty()
         assertThat(snapshot.picks).isEmpty()
         assertThat(snapshot.favourites.map { it.itemKey }).containsExactly("m:dune")
+    }
+
+    private companion object {
+        const val FILE = "watch-test.json"
     }
 }

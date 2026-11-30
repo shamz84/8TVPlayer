@@ -1,5 +1,8 @@
 package app.playlistplayer.feature.settings
 
+import kotlinx.coroutines.Job
+import app.playlistplayer.core.sync.household.GoogleSession
+import app.playlistplayer.core.network.google.DeviceCode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.playlistplayer.core.player.url.LiveFormatPreference
@@ -46,7 +49,23 @@ class SettingsDependencies(
     val allowedFormats: AllowedFormatsSource,
     val resetApp: suspend () -> Unit,
     val suggester: AdultGroupSuggester = AdultGroupSuggester(),
+    /** Watch sync sign-in (Google, TV-style); null in builds or tests without it. */
+    val watchSync: WatchSyncAccount? = null,
 )
+
+/** Watch sync account actions for Settings (backed by `GoogleSession`). */
+interface WatchSyncAccount {
+    val state: StateFlow<GoogleSession.State>
+
+    suspend fun startSignIn(): DeviceCode
+
+    suspend fun completeSignIn(code: DeviceCode): GoogleSession.SignInResult
+
+    suspend fun signOut()
+
+    /** Syncs every playlist now; false when any sync failed. */
+    suspend fun syncNow(): Boolean
+}
 
 /**
  * Settings for both form factors (U12): Playlists, Guide, Playback, Content and App sections.
@@ -79,7 +98,12 @@ class SettingsViewModel(
     private val playlistIds = MutableStateFlow<List<Long>>(emptyList())
     private val dismissedSuggestions = MutableStateFlow<Set<LockedGroup>>(emptySet())
 
+    private var watchSyncSignIn: Job? = null
+
     init {
+        deps.watchSync?.let { account ->
+            scope.launch { account.state.collect { s -> _state.update { it.copy(watchSync = it.watchSync.copy(account = s)) } } }
+        }
         scope.launch {
             playlists.state.collect { list ->
                 _state.update { it.copy(playlists = list) }
@@ -245,6 +269,59 @@ class SettingsViewModel(
                 }
             }
             _state.update { it.copy(message = SettingsMessage.CuratedGuideApplied(applied)) }
+        }
+    }
+
+    /** Shows a sign-in code and waits for the user to approve it on their phone. */
+    fun startWatchSyncSignIn() {
+        val account = deps.watchSync ?: return
+        watchSyncSignIn?.cancel()
+        watchSyncSignIn = scope.launch {
+            val message = try {
+                val code = account.startSignIn()
+                _state.update { it.copy(watchSync = it.watchSync.copy(signIn = WatchSyncCode(code.userCode, code.verificationUrl))) }
+                when (account.completeSignIn(code)) {
+                    is GoogleSession.SignInResult.SignedIn -> {
+                        account.syncNow()
+                        SettingsMessage.WatchSyncSignedIn
+                    }
+                    GoogleSession.SignInResult.Denied -> SettingsMessage.WatchSyncDenied
+                    GoogleSession.SignInResult.Expired -> SettingsMessage.WatchSyncExpired
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SettingsMessage.WatchSyncFailed
+            }
+            _state.update { it.copy(watchSync = it.watchSync.copy(signIn = null), message = message) }
+        }
+    }
+
+    fun cancelWatchSyncSignIn() {
+        watchSyncSignIn?.cancel()
+        watchSyncSignIn = null
+        _state.update { it.copy(watchSync = it.watchSync.copy(signIn = null)) }
+    }
+
+    fun signOutWatchSync() {
+        val account = deps.watchSync ?: return
+        scope.launch {
+            runCatchingNonCancel { account.signOut() }
+            _state.update { it.copy(message = SettingsMessage.WatchSyncSignedOut) }
+        }
+    }
+
+    fun syncWatchListsNow() {
+        val account = deps.watchSync ?: return
+        scope.launch {
+            _state.update { it.copy(watchSync = it.watchSync.copy(syncing = true)) }
+            val ok = runCatchingNonCancel { account.syncNow() } == true
+            _state.update {
+                it.copy(
+                    watchSync = it.watchSync.copy(syncing = false),
+                    message = if (ok) SettingsMessage.HouseholdSynced(0) else SettingsMessage.HouseholdSyncFailed(0),
+                )
+            }
         }
     }
 

@@ -22,6 +22,10 @@ fun String.asBuildConfigString(): String =
 val driveApiKey: String = secret("drive.apiKey", "DRIVE_API_KEY").orEmpty()
 // TMDB v3 key for the Trending rows (U18); empty hides Trending.
 val tmdbApiKey: String = secret("tmdb.apiKey", "TMDB_API_KEY").orEmpty()
+// Google sign-in for household watch sync ("TVs and Limited Input devices" OAuth client).
+// A device-flow client secret is not confidential, but it stays out of source control.
+val googleOauthClientId: String = secret("google.oauthClientId", "GOOGLE_OAUTH_CLIENT_ID").orEmpty()
+val googleOauthClientSecret: String = secret("google.oauthClientSecret", "GOOGLE_OAUTH_CLIENT_SECRET").orEmpty()
 
 val releaseStoreFile = secret("release.storeFile", "RELEASE_STORE_FILE")
 val releaseStorePassword = secret("release.storePassword", "RELEASE_STORE_PASSWORD")
@@ -44,13 +48,15 @@ android {
         applicationId = "app.playlistplayer"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 10
-        versionName = "0.1.9"
+        versionCode = 11
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "DRIVE_API_KEY", driveApiKey.asBuildConfigString())
         buildConfigField("String", "TMDB_API_KEY", tmdbApiKey.asBuildConfigString())
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", googleOauthClientId.asBuildConfigString())
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_SECRET", googleOauthClientSecret.asBuildConfigString())
     }
 
     signingConfigs {

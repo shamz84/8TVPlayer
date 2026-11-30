@@ -8,7 +8,6 @@ import app.playlistplayer.core.model.SourceReference
 import app.playlistplayer.core.model.XtreamAccount
 import app.playlistplayer.core.network.RedactingLogger
 import app.playlistplayer.core.network.Redactor
-import app.playlistplayer.core.network.household.HouseholdSyncConfig
 import app.playlistplayer.core.network.source.M3uUrlSource
 import app.playlistplayer.core.network.source.PlaylistSourceFactory
 import app.playlistplayer.core.network.source.SourceError
@@ -95,8 +94,6 @@ class PlaylistSyncer(
         val skippedWithoutUrl: Int,
         val extraction: AccountExtraction,
         val vaultEntries: Int,
-        /** Household watch-sync relay and key from the `#EXTM3U` header, when the owner set one. */
-        val householdSync: HouseholdSyncConfig?,
     )
 
     suspend fun sync(playlistId: Long): SyncOutcome = mutex.withLock { syncLocked(playlistId) }
@@ -173,7 +170,6 @@ class PlaylistSyncer(
             return ParsedGeneration(
                 generation, writer.channelsWritten, groups.size, headers, reader.skippedWithoutUrl, extractor.result(),
                 vaultWriter?.entriesWritten ?: 0,
-                HouseholdSyncConfig.fromHeader(reader.headerAttributes),
             )
         } catch (e: Throwable) {
             vaultWriter?.abort()
@@ -238,12 +234,6 @@ class PlaylistSyncer(
         }
         urlVault?.retain(playlistId, parsed.generation)
         if (credentialsChanged) storeAccount(playlistId, newAccount)
-        // The header is the source of truth: a playlist without it (or with an invalid one) turns sync off.
-        if (parsed.householdSync != null) {
-            secureStore.putHouseholdSync(playlistId, parsed.householdSync)
-        } else {
-            secureStore.removeHouseholdSync(playlistId)
-        }
         if (xtreamEnabled && !xtreamAvailable) {
             // Xtream processing is unavailable when the playlist's URLs are not Xtream-shaped.
             store.setXtreamEnabled(playlistId, false)

@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.playlistplayer.core.model.SourceReference
 import app.playlistplayer.core.model.XtreamAccount
-import app.playlistplayer.core.network.household.HouseholdSyncConfig
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -97,17 +96,18 @@ class SecureStore(
 
     suspend fun removeEpgOverrideUrl(playlistId: Long) = remove(epgOverrideKey(playlistId))
 
-    /** The household watch-sync relay and key from the playlist header (both secret). */
-    suspend fun putHouseholdSync(playlistId: Long, config: HouseholdSyncConfig) =
-        putString(householdSyncKey(playlistId), config.relayUrl + "\n" + config.key)
+    /** The Google account used for watch sync (app-wide). The refresh token is a secret. */
+    suspend fun putGoogleAccount(account: GoogleAccount) =
+        putString(GOOGLE_ACCOUNT_KEY, account.refreshToken + "\n" + account.email.orEmpty())
 
-    /** The stored household sync config, or null when none (or unreadable/invalid). */
-    suspend fun householdSync(playlistId: Long): HouseholdSyncConfig? {
-        val parts = getString(householdSyncKey(playlistId))?.split("\n") ?: return null
-        return if (parts.size == 2) HouseholdSyncConfig.of(parts[0], parts[1]) else null
+    /** The signed-in Google account, or null when signed out (or unreadable). */
+    suspend fun googleAccount(): GoogleAccount? {
+        val text = getString(GOOGLE_ACCOUNT_KEY) ?: return null
+        val token = text.substringBefore("\n").trim().ifEmpty { return null }
+        return GoogleAccount(token, text.substringAfter("\n", "").trim().ifEmpty { null })
     }
 
-    suspend fun removeHouseholdSync(playlistId: Long) = remove(householdSyncKey(playlistId))
+    suspend fun removeGoogleAccount() = remove(GOOGLE_ACCOUNT_KEY)
 
     /** Removes every secret held for [playlistId]. */
     suspend fun removePlaylist(playlistId: Long) {
@@ -167,7 +167,7 @@ class SecureStore(
         private fun sourceKey(playlistId: Long) = "${playlistPrefix(playlistId)}source"
         private fun accountKey(playlistId: Long) = "${playlistPrefix(playlistId)}account"
         private fun epgOverrideKey(playlistId: Long) = "${playlistPrefix(playlistId)}epgOverride"
-        private fun householdSyncKey(playlistId: Long) = "${playlistPrefix(playlistId)}householdSync"
+        private const val GOOGLE_ACCOUNT_KEY = "app.googleAccount"
 
         /** Production instance: Keystore-backed cipher over `files/datastore/secure_store.preferences_pb`. */
         fun create(context: Context): SecureStore {
@@ -196,4 +196,9 @@ sealed interface SecretRead {
 
         override fun toString(): String = "Value(<redacted>)"
     }
+}
+
+/** A signed-in Google account for watch sync. [email] is shown in Settings only. */
+class GoogleAccount(val refreshToken: String, val email: String?) {
+    override fun toString(): String = "GoogleAccount(<redacted>)"
 }

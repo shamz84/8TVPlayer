@@ -1,5 +1,7 @@
 package app.playlistplayer.ui.tv.settings
 
+import app.playlistplayer.feature.settings.WatchSyncUiState
+import app.playlistplayer.core.sync.household.GoogleSession
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -626,6 +628,7 @@ internal fun LazyListScope.appSection(state: SettingsUiState, viewModel: Setting
             onIncrease = { viewModel.setRefreshInterval(SettingsTexts.step(SettingsTexts.REFRESH_PRESETS_HOURS, sync.refreshIntervalHours, +1)) },
         )
     }
+    item(key = "watch-sync") { TvWatchSyncCard(state.watchSync, viewModel) }
     item(key = "guide-refresh-interval") {
         TvStepperRow(
             title = stringResource(R.string.settings_app_guide_refresh_interval),
@@ -649,5 +652,46 @@ internal fun LazyListScope.appSection(state: SettingsUiState, viewModel: Setting
             onClick = viewModel::requestResetApp,
             enabled = !state.resetting,
         )
+    }
+}
+
+@Composable
+private fun TvWatchSyncCard(watch: WatchSyncUiState, viewModel: SettingsViewModel) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(UiTokens.Surface, TvDimens.Shape).padding(UiTokens.SpaceM),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
+    ) {
+        TvSectionHeader(stringResource(R.string.settings_watch_sync_title))
+        val signIn = watch.signIn
+        when (val account = watch.account) {
+            GoogleSession.State.Unavailable -> TvMutedText(stringResource(R.string.settings_watch_sync_unavailable))
+            GoogleSession.State.SignedOut -> {
+                TvMutedText(stringResource(R.string.settings_watch_sync_description))
+                if (signIn == null) {
+                    TvButton(text = stringResource(R.string.settings_watch_sync_set_up), onClick = viewModel::startWatchSyncSignIn)
+                }
+            }
+            is GoogleSession.State.SignedIn -> {
+                TvMutedText(
+                    account.email?.let { stringResource(R.string.settings_watch_sync_signed_in, it) }
+                        ?: stringResource(R.string.settings_watch_sync_signed_in_unknown),
+                    color = UiTokens.Success,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+                    TvButton(
+                        text = stringResource(if (watch.syncing) R.string.settings_watch_sync_syncing else R.string.settings_watch_sync_sync_now),
+                        onClick = viewModel::syncWatchListsNow,
+                        enabled = !watch.syncing,
+                    )
+                    TvButton(text = stringResource(R.string.settings_watch_sync_sign_out), onClick = viewModel::signOutWatchSync)
+                }
+            }
+        }
+        if (signIn != null) {
+            TvMutedText(stringResource(R.string.settings_watch_sync_step, signIn.url))
+            Text(signIn.userCode, style = MaterialTheme.typography.displaySmall, color = UiTokens.OnBackground)
+            TvMutedText(stringResource(R.string.settings_watch_sync_waiting))
+            TvButton(text = stringResource(R.string.settings_watch_sync_cancel), onClick = viewModel::cancelWatchSyncSignIn)
+        }
     }
 }
