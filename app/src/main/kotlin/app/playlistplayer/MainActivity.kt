@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
         }
         startDisplayModeSwitching()
         startGuideFreshness()
+        startHouseholdSync()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -166,6 +167,16 @@ class MainActivity : ComponentActivity() {
 
     /** Applies the display mode for the playing video while "Match frame rate" is on (U6). */
     /** While the app is on screen, refreshes guides older than the Settings interval. */
+    /** Shares watched status, progress, favourites and picks with the household's other TVs. */
+    private fun startHouseholdSync() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.ready.first { it }
+                container.keepHouseholdInSync()
+            }
+        }
+    }
+
     private fun startGuideFreshness() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

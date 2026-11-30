@@ -116,4 +116,20 @@ class MigrationTest {
         assertThat(count("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'vod_title_item' AND name LIKE 'index_%'")).isEqualTo(2)
         connection.close()
     }
+
+    @Test
+    fun migrate6To7KeepsDataAndAddsTheHouseholdSyncTables() = runBlocking<Unit> {
+        helper.createDatabase(6).apply {
+            execSQL("INSERT INTO playlist (id, name, sourceType, xtreamEnabled, createdAt) VALUES (1, 'P', 'DRIVE', 1, 1)")
+            execSQL("INSERT INTO favourite (kind, playlistId, itemKey, addedAt) VALUES ('MOVIE', 1, 'm:dune', 5)")
+            close()
+        }
+        val connection = helper.runMigrationsAndValidate(7)
+        fun count(sql: String): Long = connection.prepare(sql).use { it.step(); it.getLong(0) }
+
+        assertThat(count("SELECT COUNT(*) FROM favourite")).isEqualTo(1)
+        assertThat(count("SELECT COUNT(*) FROM sync_tombstone")).isEqualTo(0)
+        assertThat(count("SELECT COUNT(*) FROM household_sync_state")).isEqualTo(0)
+        connection.close()
+    }
 }

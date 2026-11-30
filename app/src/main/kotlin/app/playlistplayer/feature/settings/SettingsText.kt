@@ -60,6 +60,18 @@ object SettingsTexts {
         }
     }
 
+    /** The shared watch list line, or null when the playlist has no household sync key. */
+    fun household(summary: PlaylistSummary): SettingsText? {
+        val status = summary.household ?: return null
+        val success = status.lastSuccessAt
+        val failure = status.lastFailureAt
+        return when {
+            failure != null && (success == null || failure > success) -> SettingsText(R.string.settings_household_failed, dateTime(failure))
+            success != null -> SettingsText(R.string.settings_household_synced, dateTime(success))
+            else -> SettingsText(R.string.settings_household_pending)
+        }
+    }
+
     fun counts(summary: PlaylistSummary): SettingsText = with(summary.counts) {
         SettingsText(R.string.settings_storage_counts, groups, channels, movies, series, programmes)
     }
@@ -174,6 +186,8 @@ object SettingsTexts {
         is SettingsMessage.OverrideCleared -> SettingsText(R.string.settings_msg_override_cleared)
         is SettingsMessage.CuratedGuideApplied -> SettingsText(R.string.settings_msg_curated_applied, message.count)
         is SettingsMessage.GuideRefreshing -> SettingsText(R.string.settings_msg_guide_refreshing)
+        is SettingsMessage.HouseholdSynced -> SettingsText(R.string.settings_msg_household_synced)
+        is SettingsMessage.HouseholdSyncFailed -> SettingsText(R.string.settings_msg_household_failed)
         is SettingsMessage.OverrideNotSaved -> SettingsText(R.string.settings_msg_override_not_saved, testResult(message.result))
         SettingsMessage.InvalidLanguage -> SettingsText(R.string.settings_msg_invalid_language)
         SettingsMessage.HlsNotAllowed -> SettingsText(R.string.settings_msg_hls_not_allowed)

@@ -26,7 +26,7 @@ class PreferencesTest {
         assertThat(prefs.playback.catchupUrlStyle).isEqualTo(CatchupUrlStyle.PATH)
         assertThat(prefs.sync.refreshIntervalHours).isEqualTo(6)
         assertThat(prefs.sync.staleWarningDays).isEqualTo(7)
-        assertThat(prefs.sync.guideRefreshHours).isEqualTo(24)
+        assertThat(prefs.sync.guideRefreshHours).isEqualTo(12)
         assertThat(prefs.theme).isEqualTo(AppTheme.MIDNIGHT_BLUE)
     }
 

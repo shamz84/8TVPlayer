@@ -131,3 +131,34 @@ data class ResolvedChannel(
     val streamId: Long?,
     val logo: String?,
 )
+
+/**
+ * Household sync (2026-11-30): a removed favourite, progress row or title pick, so the removal
+ * reaches the household's other TVs instead of being restored by an older copy.
+ * @property type `fav`, `progress` or `pick` (the sync item type).
+ * @property itemKey the sync item key: `<kind>|<itemKey>` for favourites, the progress id, or the title key.
+ */
+@Entity(
+    tableName = "sync_tombstone",
+    primaryKeys = ["type", "playlistId", "itemKey"],
+    indices = [Index(value = ["playlistId", "deletedAt"])],
+)
+data class SyncTombstoneEntity(
+    val type: String,
+    val playlistId: Long,
+    val itemKey: String,
+    val deletedAt: Long,
+)
+
+/**
+ * Household sync bookkeeping per playlist. [pushedUpTo]: local changes up to this time have been
+ * sent. Last success / failure feed the Settings status line (messages are redacted).
+ */
+@Entity(tableName = "household_sync_state")
+data class HouseholdSyncStateEntity(
+    @PrimaryKey val playlistId: Long,
+    val pushedUpTo: Long = 0,
+    val lastSuccessAt: Long? = null,
+    val lastFailureAt: Long? = null,
+    val lastFailure: String? = null,
+)

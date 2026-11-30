@@ -12,6 +12,8 @@ import app.playlistplayer.core.database.entity.RecentChannelEntity
 import app.playlistplayer.core.database.entity.ResolvedChannel
 import app.playlistplayer.core.database.entity.TitleOverrideEntity
 import app.playlistplayer.core.database.entity.TitlePickEntity
+import app.playlistplayer.core.database.entity.SyncTombstoneEntity
+import app.playlistplayer.core.database.entity.HouseholdSyncStateEntity
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -185,6 +187,50 @@ interface UserDataDao {
 
     @Query("DELETE FROM title_override WHERE playlistId = :playlistId")
     suspend fun deleteOverrides(playlistId: Long)
+
+    @Query("DELETE FROM sync_tombstone WHERE playlistId = :playlistId")
+    suspend fun deleteTombstones(playlistId: Long)
+
+    @Query("DELETE FROM household_sync_state WHERE playlistId = :playlistId")
+    suspend fun deleteHouseholdSyncState(playlistId: Long)
+
+    // ---- household sync ----
+
+    @Query("SELECT * FROM favourite WHERE playlistId = :playlistId AND kind IN ('MOVIE', 'SERIES') AND addedAt > :since")
+    suspend fun titleFavouritesSince(playlistId: Long, since: Long): List<FavouriteEntity>
+
+    @Query("SELECT * FROM favourite WHERE kind = :kind AND playlistId = :playlistId AND itemKey = :key")
+    suspend fun favourite(kind: String, playlistId: Long, key: String): FavouriteEntity?
+
+    @Query("SELECT * FROM playback_progress WHERE playlistId = :playlistId AND updatedAt > :since")
+    suspend fun progressSince(playlistId: Long, since: Long): List<PlaybackProgressEntity>
+
+    @Query("SELECT * FROM title_pick WHERE playlistId = :playlistId AND updatedAt > :since")
+    suspend fun picksSince(playlistId: Long, since: Long): List<TitlePickEntity>
+
+    @Query("SELECT * FROM sync_tombstone WHERE playlistId = :playlistId AND deletedAt > :since")
+    suspend fun tombstonesSince(playlistId: Long, since: Long): List<SyncTombstoneEntity>
+
+    @Query("SELECT * FROM sync_tombstone WHERE type = :type AND playlistId = :playlistId AND itemKey = :key")
+    suspend fun tombstone(type: String, playlistId: Long, key: String): SyncTombstoneEntity?
+
+    @Upsert
+    suspend fun upsertTombstone(row: SyncTombstoneEntity)
+
+    @Query("DELETE FROM sync_tombstone WHERE type = :type AND playlistId = :playlistId AND itemKey = :key")
+    suspend fun deleteTombstone(type: String, playlistId: Long, key: String)
+
+    @Query("DELETE FROM sync_tombstone WHERE deletedAt < :before")
+    suspend fun pruneTombstones(before: Long)
+
+    @Query("SELECT * FROM household_sync_state WHERE playlistId = :playlistId")
+    suspend fun householdSyncState(playlistId: Long): HouseholdSyncStateEntity?
+
+    @Query("SELECT * FROM household_sync_state")
+    fun observeHouseholdSyncStates(): Flow<List<HouseholdSyncStateEntity>>
+
+    @Upsert
+    suspend fun upsertHouseholdSyncState(row: HouseholdSyncStateEntity)
 
     /** Rows of every personal table for [playlistId] (removal tests). */
     @Query(

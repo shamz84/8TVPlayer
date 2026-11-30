@@ -248,6 +248,16 @@ class SettingsViewModel(
         }
     }
 
+    /** Syncs the playlist's shared household watch list now. */
+    fun syncHousehold(playlistId: Long) {
+        scope.launch {
+            val ok = runCatchingNonCancel { deps.playlists.syncHouseholdNow(playlistId) } == true
+            _state.update {
+                it.copy(message = if (ok) SettingsMessage.HouseholdSynced(playlistId) else SettingsMessage.HouseholdSyncFailed(playlistId))
+            }
+        }
+    }
+
     /** Re-imports the playlist's guide now. */
     fun refreshGuide(playlistId: Long) {
         scope.launch {

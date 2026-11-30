@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.playlistplayer.core.model.SourceReference
 import app.playlistplayer.core.model.XtreamAccount
+import app.playlistplayer.core.network.household.HouseholdSyncConfig
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -96,6 +97,18 @@ class SecureStore(
 
     suspend fun removeEpgOverrideUrl(playlistId: Long) = remove(epgOverrideKey(playlistId))
 
+    /** The household watch-sync relay and key from the playlist header (both secret). */
+    suspend fun putHouseholdSync(playlistId: Long, config: HouseholdSyncConfig) =
+        putString(householdSyncKey(playlistId), config.relayUrl + "\n" + config.key)
+
+    /** The stored household sync config, or null when none (or unreadable/invalid). */
+    suspend fun householdSync(playlistId: Long): HouseholdSyncConfig? {
+        val parts = getString(householdSyncKey(playlistId))?.split("\n") ?: return null
+        return if (parts.size == 2) HouseholdSyncConfig.of(parts[0], parts[1]) else null
+    }
+
+    suspend fun removeHouseholdSync(playlistId: Long) = remove(householdSyncKey(playlistId))
+
     /** Removes every secret held for [playlistId]. */
     suspend fun removePlaylist(playlistId: Long) {
         val prefix = playlistPrefix(playlistId)
@@ -154,6 +167,7 @@ class SecureStore(
         private fun sourceKey(playlistId: Long) = "${playlistPrefix(playlistId)}source"
         private fun accountKey(playlistId: Long) = "${playlistPrefix(playlistId)}account"
         private fun epgOverrideKey(playlistId: Long) = "${playlistPrefix(playlistId)}epgOverride"
+        private fun householdSyncKey(playlistId: Long) = "${playlistPrefix(playlistId)}householdSync"
 
         /** Production instance: Keystore-backed cipher over `files/datastore/secure_store.preferences_pb`. */
         fun create(context: Context): SecureStore {

@@ -57,7 +57,7 @@ class EpgSchedulingTest {
         val periodic = info(EpgSyncWorker.periodicName(7))!!
         assertThat(periodic.constraints.requiredNetworkType).isEqualTo(NetworkType.UNMETERED)
         assertThat(periodic.constraints.requiresDeviceIdle()).isTrue()
-        assertThat(periodic.periodicityInfo!!.repeatIntervalMillis).isEqualTo(24L * 60 * 60 * 1000)
+        assertThat(periodic.periodicityInfo!!.repeatIntervalMillis).isEqualTo(EpgSyncWorker.PERIODIC_INTERVAL_HOURS * 60 * 60 * 1000)
 
         // The request objects carry the same constraints.
         assertThat(EpgSyncWorker.importRequest(1).workSpec.constraints.requiresDeviceIdle()).isFalse()

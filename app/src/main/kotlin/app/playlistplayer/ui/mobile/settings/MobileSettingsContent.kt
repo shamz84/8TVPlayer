@@ -217,6 +217,10 @@ private fun PlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: Set
             summary.warning?.let { Muted(it, UiTokens.Warning) }
             SettingsTexts.account(summary).forEach { Muted(it.resolve(), if (summary.accountExpired) UiTokens.Error else UiTokens.OnSurfaceMuted) }
             Muted(SettingsTexts.counts(summary).resolve())
+            SettingsTexts.household(summary)?.let { Muted(it.resolve()) }
+            if (summary.household != null) {
+                TextButton(onClick = { viewModel.syncHousehold(summary.id) }) { Text(stringResource(R.string.settings_household_sync_now)) }
+            }
             if (busy) Muted(stringResource(R.string.settings_working))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

@@ -79,6 +79,10 @@ sealed interface SettingsMessage {
 
     data class GuideRefreshing(val playlistId: Long) : SettingsMessage
 
+    data class HouseholdSynced(val playlistId: Long) : SettingsMessage
+
+    data class HouseholdSyncFailed(val playlistId: Long) : SettingsMessage
+
     /** The test before saving failed; nothing was saved. */
     data class OverrideNotSaved(val playlistId: Long, val result: OverrideTestResult) : SettingsMessage
 

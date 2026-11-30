@@ -302,4 +302,22 @@ class PlaylistSyncerTest {
             assertThat(raw).doesNotContain(needle)
         }
     }
+
+    @Test
+    fun householdSyncKeyInTheHeaderIsStoredAndRemovedWithIt() = runBlocking<Unit> {
+        val id = addPlaylist()
+        val key = "k".repeat(43)
+        val body = TestPlaylists.build(count = 20)
+        source.body = body.replaceFirst(
+            "#EXTM3U",
+            "#EXTM3U x-8tv-sync-url=\"https://script.google.com/macros/s/test/exec\" x-8tv-sync-key=\"$key\"",
+        )
+        syncer.sync(id)
+        assertThat(h.secureStore.householdSync(id)?.key).isEqualTo(key)
+
+        source.body = body
+        source.version = SourceVersion(md5 = "md5-2")
+        syncer.sync(id)
+        assertThat(h.secureStore.householdSync(id)).isNull()
+    }
 }

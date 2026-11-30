@@ -90,6 +90,7 @@ private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: S
         summary.warning?.let { TvMutedText(it, color = UiTokens.Warning) }
         SettingsTexts.account(summary).forEach { TvMutedText(it.resolve(), color = if (summary.accountExpired) UiTokens.Error else UiTokens.OnSurfaceMuted) }
         TvMutedText(SettingsTexts.counts(summary).resolve())
+        SettingsTexts.household(summary)?.let { TvMutedText(it.resolve()) }
         if (busy) TvMutedText(stringResource(R.string.settings_working))
         TvToggleRow(
             title = stringResource(R.string.settings_playlist_xtream),
@@ -103,6 +104,9 @@ private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: S
             TvButton(text = stringResource(R.string.settings_playlist_rename), onClick = { renaming = true }, enabled = !busy)
             TvButton(text = stringResource(R.string.settings_playlist_edit_source), onClick = { editingSource = true }, enabled = !busy)
             TvButton(text = stringResource(R.string.settings_playlist_remove), onClick = { viewModel.requestRemovePlaylist(summary.id) }, enabled = !busy)
+        }
+        if (summary.household != null) {
+            TvButton(text = stringResource(R.string.settings_household_sync_now), onClick = { viewModel.syncHousehold(summary.id) })
         }
     }
     if (renaming) {

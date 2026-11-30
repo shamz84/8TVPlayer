@@ -76,7 +76,7 @@ class EpgSyncWorker(
         const val KEY_FAILURE_KIND = "failureKind"
         const val MAX_ATTEMPTS = 3
         const val TAG = "epg-sync"
-        const val PERIODIC_INTERVAL_HOURS = 24L
+        const val PERIODIC_INTERVAL_HOURS = 12L
 
         fun uniqueName(playlistId: Long) = "epg-sync-$playlistId"
         fun periodicName(playlistId: Long) = "epg-sync-periodic-$playlistId"

@@ -62,6 +62,8 @@ import app.playlistplayer.core.sync.epg.EpgSyncWorker
 import app.playlistplayer.core.sync.epg.EpgSyncWorkerFactory
 import app.playlistplayer.core.sync.epg.EpgSyncer
 import app.playlistplayer.core.sync.epg.GuideFreshness
+import app.playlistplayer.core.sync.household.HouseholdSyncer
+import app.playlistplayer.core.network.household.HouseholdSyncClient
 import app.playlistplayer.core.sync.epg.NowNextRepository
 import app.playlistplayer.core.sync.platform.AndroidLogSink
 import app.playlistplayer.core.sync.platform.AppSignature
@@ -156,6 +158,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -379,10 +382,13 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
             onRemoved = { id -> onPlaylistRemoved(id) },
             logger = logger.withTag("Playlists"),
             rescheduleGuides = { hours -> rescheduleGuides(hours) },
+            householdConfigured = { id -> secureStore.householdSync(id) != null },
+            householdState = { id -> userDataStore.observeHouseholdSyncStates().map { rows -> rows.firstOrNull { it.playlistId == id } } },
+            syncHousehold = { id -> householdSyncer.sync(id) is HouseholdSyncer.Outcome.Synced },
         )
     }
 
-    /** The guide refresh interval chosen in Settings (default 24 h). */
+    /** The guide refresh interval chosen in Settings (default 12 h). */
     private suspend fun guideRefreshHours(): Long = preferencesRepository.current().sync.guideRefreshHours.toLong()
 
     /** Playlists with a guide source (provider guide or override URL) and channels to match. */
@@ -427,6 +433,44 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
                 }
                 delay(GuideFreshness.CHECK_INTERVAL_MS)
             }
+        }
+    }
+
+    /** Household watch sync: shared film/show watched, progress, favourites and picks (2026-11-30). */
+    val householdSyncer: HouseholdSyncer by lazy {
+        HouseholdSyncer(
+            userData = userDataStore,
+            config = { id -> secureStore.householdSync(id) },
+            relay = HouseholdSyncClient(okHttpClient),
+            logger = logger.withTag("HouseholdSync"),
+        )
+    }
+
+    private suspend fun syncHouseholds() {
+        try {
+            val ids = playlistStore.playlists().map { it.id }.filter { secureStore.householdSync(it) != null }
+            if (ids.isNotEmpty()) householdSyncer.syncAll(ids)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.withTag("HouseholdSync").w("Household sync failed", e)
+        }
+    }
+
+    /**
+     * While the app is on screen (call from `repeatOnLifecycle(STARTED)`): syncs every playlist with
+     * a household key now and every [HouseholdSyncer.CHECK_INTERVAL_MS]; when the app leaves the
+     * screen, one last sync sends what was just watched.
+     */
+    suspend fun keepHouseholdInSync() {
+        if (overrides.scheduler != null) return
+        try {
+            while (true) {
+                syncHouseholds()
+                delay(HouseholdSyncer.CHECK_INTERVAL_MS)
+            }
+        } finally {
+            applicationScope.launch { withTimeoutOrNull(FINAL_HOUSEHOLD_SYNC_TIMEOUT_MS) { syncHouseholds() } }
         }
     }
 
@@ -779,7 +823,10 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
                     val guideHours = guideRefreshHours()
                     playlistStore.playlists()
                         .filter { it.xtreamEnabled || secureStore.epgOverrideUrl(it.id) != null }
-                        .forEach { EpgSyncWorker.schedulePeriodic(workManager, it.id, guideHours) }
+                        // UPDATE so a changed default (or an interval set on an older build) takes effect.
+                        .forEach {
+                            EpgSyncWorker.schedulePeriodic(workManager, it.id, guideHours, ExistingPeriodicWorkPolicy.UPDATE)
+                        }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -884,3 +931,6 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
 
     val workManager: WorkManager get() = WorkManager.getInstance(appContext)
 }
+
+/** Upper bound for the sync sent when the app leaves the screen. */
+private const val FINAL_HOUSEHOLD_SYNC_TIMEOUT_MS = 30_000L

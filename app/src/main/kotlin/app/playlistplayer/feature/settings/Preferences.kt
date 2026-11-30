@@ -144,7 +144,7 @@ data class SyncPreferences(
         val REFRESH_RANGE = 1..168
         val STALE_RANGE = 1..90
         val GUIDE_REFRESH_RANGE = 1..168
-        const val DEFAULT_GUIDE_REFRESH_HOURS = 24
+        const val DEFAULT_GUIDE_REFRESH_HOURS = 12
     }
 }
 

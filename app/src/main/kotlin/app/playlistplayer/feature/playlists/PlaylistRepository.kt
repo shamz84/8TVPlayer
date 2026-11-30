@@ -1,5 +1,7 @@
 package app.playlistplayer.feature.playlists
 
+import kotlinx.coroutines.flow.first
+import app.playlistplayer.core.database.entity.HouseholdSyncStateEntity
 import app.playlistplayer.core.database.CatalogStore
 import app.playlistplayer.core.database.EpgStore
 import app.playlistplayer.core.database.PlaylistStore
@@ -92,10 +94,15 @@ data class PlaylistSummary(
     val accountExpired: Boolean,
     val account: AccountSummary?,
     val counts: StorageCounts,
+    /** Shared household watch list status; null when the playlist has no household sync key. */
+    val household: HouseholdSyncStatus? = null,
 ) {
     /** Only the playlist whose refresh failed shows the cached-copy banner. */
     val showCachedCopyBanner: Boolean get() = health == SyncHealth.UsingCachedCopy
 }
+
+/** Last household watch-list sync of a playlist (failure message is redacted). */
+data class HouseholdSyncStatus(val lastSuccessAt: Long?, val lastFailureAt: Long?, val lastFailure: String?)
 
 sealed interface PlaylistActionResult {
     data object Done : PlaylistActionResult
@@ -138,6 +145,10 @@ class PlaylistRepository(
     private val logger: RedactingLogger = RedactingLogger.NONE,
     /** Re-schedules every playlist's periodic guide refresh at a new interval. */
     private val rescheduleGuides: suspend (hours: Long) -> Unit = {},
+    /** Household watch sync: whether a key is set, its stored status, and a sync-now action. */
+    private val householdConfigured: suspend (playlistId: Long) -> Boolean = { false },
+    private val householdState: (playlistId: Long) -> Flow<HouseholdSyncStateEntity?> = { flowOf(null) },
+    private val syncHousehold: suspend (playlistId: Long) -> Boolean = { false },
 ) {
     // ---- reads ----
 
@@ -161,14 +172,16 @@ class PlaylistRepository(
             catalogStore.observeState(playlist.id),
             catalogStore.observeAccountStatus(playlist.id),
             epgStore.observeState(playlist.id),
-        ) { sync, catalog, account, epg -> Snapshot(sync, catalog, account, epg) }
-            .map { build(playlist, it, xtreamAvailable(playlist.id)) }
+            householdState(playlist.id),
+        ) { sync, catalog, account, epg, household -> Snapshot(sync, catalog, account, epg, household) }
+            .map { build(playlist, it, xtreamAvailable(playlist.id), householdConfigured(playlist.id)) }
 
     private class Snapshot(
         val sync: SyncStateEntity?,
         val catalog: CatalogSyncStateEntity?,
         val account: AccountStatusEntity?,
         val epg: EpgSourceStateEntity?,
+        val household: HouseholdSyncStateEntity? = null,
     )
 
     private suspend fun summarize(playlist: Playlist): PlaylistSummary = build(
@@ -178,11 +191,13 @@ class PlaylistRepository(
             catalogStore.state(playlist.id),
             catalogStore.accountStatus(playlist.id),
             epgStore.state(playlist.id),
+            householdState(playlist.id).first(),
         ),
         xtreamAvailable(playlist.id),
+        householdConfigured(playlist.id),
     )
 
-    private fun build(playlist: Playlist, s: Snapshot, xtreamAvailable: Boolean): PlaylistSummary {
+    private fun build(playlist: Playlist, s: Snapshot, xtreamAvailable: Boolean, householdConfigured: Boolean): PlaylistSummary {
         val sync = s.sync
         val hasChannels = sync?.activeGeneration != null
         val health = when {
@@ -218,6 +233,11 @@ class PlaylistRepository(
                 series = if (playlist.xtreamEnabled && s.catalog?.activeGeneration != null) s.catalog.seriesCount else 0,
                 programmes = s.epg?.programmeCount ?: 0,
             ),
+            household = if (householdConfigured) {
+                HouseholdSyncStatus(s.household?.lastSuccessAt, s.household?.lastFailureAt, s.household?.lastFailure)
+            } else {
+                null
+            },
         )
     }
 
@@ -332,6 +352,9 @@ class PlaylistRepository(
         scheduler.syncCatalogAndGuide(playlistId, forceGuide = true)
         return PlaylistActionResult.Done
     }
+
+    /** Syncs the household watch list now; false when not configured or the sync failed. */
+    suspend fun syncHouseholdNow(playlistId: Long): Boolean = syncHousehold(playlistId)
 
     /** Applies the Settings refresh interval to the periodic "refresh all" work. */
     suspend fun setRefreshInterval(hours: Int) {

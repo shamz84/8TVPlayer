@@ -9,7 +9,7 @@ The app is distributed as a signed APK for sideloading. There is no store listin
 
 Not supported: devices running Vega OS (for example Fire TV Stick 4K Select and the newer 2026 sticks). Vega OS cannot install APKs, and v1 has no Vega build. Check Settings, My Fire TV, About on the device if unsure.
 
-The user reports stable usage on a Fire OS 6 debug build. The optimized release and phone support on Android 7.1 still require device verification; see the plan's U14 device matrix.
+The user reports stable usage on a Fire OS 6 debug build. Release 0.1.9 / code 10 was installed in place on `.96`, `.90` and `.226` on 2026-11-25; installation is not feature acceptance. The guide refresh interval and foreground freshness check have not been explicitly confirmed on a device. Android phone support on Android 7.1 still requires device verification; see the plan's U14 device matrix.
 
 ## Build
 
@@ -153,7 +153,7 @@ missing guide, start `adb logcat` before pressing Refresh guide and look for the
 Stick shows `offline` in `adb devices` while it answers ping, run `adb disconnect <ip>:5555` then
 `adb connect <ip>:5555`; if the handshake still fails, toggle ADB debugging on the device.
 
-Automatic guide refresh runs every 24 hours by default (Settings → App → "Refresh TV guide
+Automatic guide refresh runs every 12 hours by default (Settings → App → "Refresh TV guide
 every": 6, 12, 24 or 48 hours). The background job requires an idle device and an unmetered
 network, so it is not guaranteed to run at a particular time. While the app is open it also checks
 on launch and every 15 minutes, and refreshes any guide older than the chosen interval.

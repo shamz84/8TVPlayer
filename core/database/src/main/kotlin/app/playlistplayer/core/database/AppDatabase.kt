@@ -49,6 +49,8 @@ import app.playlistplayer.core.database.entity.LastChannelEntity
 import app.playlistplayer.core.database.entity.PlaybackProgressEntity
 import app.playlistplayer.core.database.entity.RecentChannelEntity
 import app.playlistplayer.core.database.entity.TitleOverrideEntity
+import app.playlistplayer.core.database.entity.SyncTombstoneEntity
+import app.playlistplayer.core.database.entity.HouseholdSyncStateEntity
 import app.playlistplayer.core.database.entity.TitlePickEntity
 import app.playlistplayer.core.database.entity.TrendingStateEntity
 import app.playlistplayer.core.database.entity.TrendingTitleEntity
@@ -97,6 +99,9 @@ import kotlin.coroutines.CoroutineContext
         LastChannelEntity::class,
         RecentChannelEntity::class,
         TitleOverrideEntity::class,
+        // Household sync: removal records and per-playlist status
+        SyncTombstoneEntity::class,
+        HouseholdSyncStateEntity::class,
         // U11: search index (FTS5 trigram, external content)
         SearchLiveEntity::class,
         SearchLiveFts::class,
@@ -111,18 +116,19 @@ import kotlin.coroutines.CoroutineContext
         VodTitleEntity::class,
         VodTitleItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // Additive only: 1 -> 2 adds the catalog tables, 2 -> 3 the EPG tables, 3 -> 4 the personal
     // data and search index tables (the empty index is built by the app's SearchIndexer), 4 -> 5
     // the TMDB trending cache, 5 -> 6 the precomputed title index (empty; the app builds it in the
-    // background from the active catalog).
+    // background from the active catalog), 6 -> 7 the household sync tables (empty).
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4, spec = AppDatabase.Migration3To4::class),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

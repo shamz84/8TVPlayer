@@ -10,6 +10,8 @@ import app.playlistplayer.core.database.entity.ResolvedChannel
 import app.playlistplayer.core.database.entity.StreamKeys
 import app.playlistplayer.core.database.entity.TitleOverrideEntity
 import app.playlistplayer.core.database.entity.TitlePickEntity
+import app.playlistplayer.core.database.entity.HouseholdSyncStateEntity
+import app.playlistplayer.core.database.entity.SyncTombstoneEntity
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -33,12 +35,21 @@ class UserDataStore(private val db: AppDatabase) {
 
     suspend fun isFavourite(kind: String, playlistId: Long, key: String): Boolean = dao.isFavourite(kind, playlistId, key)
 
-    /** Adding keeps the original `addedAt` when the favourite already exists. */
+    /**
+     * Adding keeps the original `addedAt` when the favourite already exists. Removing a film or
+     * show favourite leaves a tombstone so household sync propagates the removal.
+     */
     suspend fun setFavourite(kind: String, playlistId: Long, key: String, favourite: Boolean, now: Long) = db.withWriteTransaction {
+        val syncKey = SyncTypes.favouriteKey(kind, key)
         if (!favourite) {
+            val existed = dao.isFavourite(kind, playlistId, key)
             dao.deleteFavourite(kind, playlistId, key)
+            if (existed && kind in SyncTypes.SYNCED_FAVOURITE_KINDS) {
+                dao.upsertTombstone(SyncTombstoneEntity(SyncTypes.FAVOURITE, playlistId, syncKey, now))
+            }
         } else if (!dao.isFavourite(kind, playlistId, key)) {
             dao.upsertFavourite(FavouriteEntity(kind, playlistId, key, now))
+            dao.deleteTombstone(SyncTypes.FAVOURITE, playlistId, syncKey)
         }
     }
 
@@ -92,11 +103,22 @@ class UserDataStore(private val db: AppDatabase) {
     suspend fun progress(titleKey: String, season: Int?, episode: Int?): PlaybackProgressEntity? =
         dao.progress(PlaybackProgressEntity.idOf(titleKey, season, episode))
 
-    suspend fun putProgress(row: PlaybackProgressEntity) =
-        dao.upsertProgress(row.copy(id = PlaybackProgressEntity.idOf(row.titleKey, row.season, row.episode)))
+    suspend fun putProgress(row: PlaybackProgressEntity) = db.withWriteTransaction {
+        val id = PlaybackProgressEntity.idOf(row.titleKey, row.season, row.episode)
+        dao.upsertProgress(row.copy(id = id))
+        dao.deleteTombstone(SyncTypes.PROGRESS, row.playlistId, id)
+    }
 
-    suspend fun removeProgress(titleKey: String, season: Int?, episode: Int?) =
-        dao.deleteProgress(PlaybackProgressEntity.idOf(titleKey, season, episode))
+    /** Removes saved progress, leaving a tombstone (newer than the row) for household sync. */
+    suspend fun removeProgress(titleKey: String, season: Int?, episode: Int?, now: Long = System.currentTimeMillis()) =
+        db.withWriteTransaction {
+            val id = PlaybackProgressEntity.idOf(titleKey, season, episode)
+            val existing = dao.progress(id)
+            if (existing != null) {
+                dao.deleteProgress(id)
+                dao.upsertTombstone(SyncTombstoneEntity(SyncTypes.PROGRESS, existing.playlistId, id, maxOf(now, existing.updatedAt + 1)))
+            }
+        }
 
     suspend fun recentProgress(limit: Int): List<PlaybackProgressEntity> = dao.recentProgress(limit)
 
@@ -106,9 +128,18 @@ class UserDataStore(private val db: AppDatabase) {
 
     suspend fun pick(titleKey: String): TitlePickEntity? = dao.pick(titleKey)
 
-    suspend fun setPick(row: TitlePickEntity) = dao.upsertPick(row)
+    suspend fun setPick(row: TitlePickEntity) = db.withWriteTransaction {
+        dao.upsertPick(row)
+        dao.deleteTombstone(SyncTypes.PICK, row.playlistId, row.titleKey)
+    }
 
-    suspend fun clearPick(titleKey: String) = dao.deletePick(titleKey)
+    suspend fun clearPick(titleKey: String, now: Long = System.currentTimeMillis()) = db.withWriteTransaction {
+        val existing = dao.pick(titleKey)
+        if (existing != null) {
+            dao.deletePick(titleKey)
+            dao.upsertTombstone(SyncTombstoneEntity(SyncTypes.PICK, existing.playlistId, titleKey, maxOf(now, existing.updatedAt + 1)))
+        }
+    }
 
     // ---- title overrides ----
 
@@ -136,5 +167,133 @@ class UserDataStore(private val db: AppDatabase) {
         dao.deleteLastChannel(playlistId)
         dao.deleteRecents(playlistId)
         dao.deleteOverrides(playlistId)
+        dao.deleteTombstones(playlistId)
+        dao.deleteHouseholdSyncState(playlistId)
+    }
+
+    // ---- household sync ----
+
+    /** Film/show favourites, progress, picks and removals of [playlistId] changed after [since]. */
+    suspend fun syncChangesSince(playlistId: Long, since: Long): SyncSnapshot = db.withWriteTransaction {
+        SyncSnapshot(
+            favourites = dao.titleFavouritesSince(playlistId, since),
+            progress = dao.progressSince(playlistId, since),
+            picks = dao.picksSince(playlistId, since),
+            tombstones = dao.tombstonesSince(playlistId, since),
+        )
+    }
+
+    /**
+     * Merges the household's shared state into [playlistId]: for each item the newest change wins,
+     * whether it is an update or a removal. Remote timestamps are kept, so applying the same state
+     * twice changes nothing. Returns how many local rows changed.
+     */
+    suspend fun applySyncSnapshot(playlistId: Long, remote: SyncSnapshot): Int = db.withWriteTransaction {
+        var changed = 0
+        for (fav in remote.favourites) {
+            if (fav.kind !in SyncTypes.SYNCED_FAVOURITE_KINDS) continue
+            val key = SyncTypes.favouriteKey(fav.kind, fav.itemKey)
+            if (dao.favourite(fav.kind, playlistId, fav.itemKey) != null) continue
+            val removed = dao.tombstone(SyncTypes.FAVOURITE, playlistId, key)
+            if (removed != null && removed.deletedAt >= fav.addedAt) continue
+            dao.upsertFavourite(fav.copy(playlistId = playlistId))
+            dao.deleteTombstone(SyncTypes.FAVOURITE, playlistId, key)
+            changed++
+        }
+        for (row in remote.progress) {
+            val id = PlaybackProgressEntity.idOf(row.titleKey, row.season, row.episode)
+            val local = dao.progress(id)
+            if (local != null && local.updatedAt >= row.updatedAt) continue
+            val removed = dao.tombstone(SyncTypes.PROGRESS, playlistId, id)
+            if (removed != null && removed.deletedAt >= row.updatedAt) continue
+            dao.upsertProgress(row.copy(id = id, playlistId = playlistId))
+            dao.deleteTombstone(SyncTypes.PROGRESS, playlistId, id)
+            changed++
+        }
+        for (pick in remote.picks) {
+            val local = dao.pick(pick.titleKey)
+            if (local != null && local.updatedAt >= pick.updatedAt) continue
+            val removed = dao.tombstone(SyncTypes.PICK, playlistId, pick.titleKey)
+            if (removed != null && removed.deletedAt >= pick.updatedAt) continue
+            dao.upsertPick(pick.copy(playlistId = playlistId))
+            dao.deleteTombstone(SyncTypes.PICK, playlistId, pick.titleKey)
+            changed++
+        }
+        for (gone in remote.tombstones) {
+            val known = dao.tombstone(gone.type, playlistId, gone.itemKey)
+            if (known != null && known.deletedAt >= gone.deletedAt) continue
+            val removedRow = when (gone.type) {
+                SyncTypes.FAVOURITE -> {
+                    val parts = SyncTypes.splitFavouriteKey(gone.itemKey) ?: continue
+                    val local = dao.favourite(parts.first, playlistId, parts.second)
+                    if (local != null && local.addedAt < gone.deletedAt) {
+                        dao.deleteFavourite(parts.first, playlistId, parts.second)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                SyncTypes.PROGRESS -> {
+                    val local = dao.progress(gone.itemKey)
+                    if (local != null && local.updatedAt < gone.deletedAt) {
+                        dao.deleteProgress(gone.itemKey)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                SyncTypes.PICK -> {
+                    val local = dao.pick(gone.itemKey)
+                    if (local != null && local.updatedAt < gone.deletedAt) {
+                        dao.deletePick(gone.itemKey)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> continue
+            }
+            dao.upsertTombstone(gone.copy(playlistId = playlistId))
+            if (removedRow) changed++
+        }
+        changed
+    }
+
+    /** Drops removal records older than [before]; the household file prunes on the same horizon. */
+    suspend fun pruneTombstones(before: Long) = dao.pruneTombstones(before)
+
+    suspend fun householdSyncState(playlistId: Long): HouseholdSyncStateEntity? = dao.householdSyncState(playlistId)
+
+    fun observeHouseholdSyncStates(): Flow<List<HouseholdSyncStateEntity>> = dao.observeHouseholdSyncStates()
+
+    suspend fun putHouseholdSyncState(row: HouseholdSyncStateEntity) = dao.upsertHouseholdSyncState(row)
+}
+
+/** Household sync payload: rows keyed exactly as stored locally (see [SyncTypes] for removal keys). */
+data class SyncSnapshot(
+    val favourites: List<FavouriteEntity> = emptyList(),
+    val progress: List<PlaybackProgressEntity> = emptyList(),
+    val picks: List<TitlePickEntity> = emptyList(),
+    val tombstones: List<SyncTombstoneEntity> = emptyList(),
+) {
+    val isEmpty: Boolean get() = favourites.isEmpty() && progress.isEmpty() && picks.isEmpty() && tombstones.isEmpty()
+}
+
+/** Item types and keys shared by the local removal records and the household file. */
+object SyncTypes {
+    const val FAVOURITE = "fav"
+    const val PROGRESS = "progress"
+    const val PICK = "pick"
+
+    /** Channel favourites stay on each TV. */
+    val SYNCED_FAVOURITE_KINDS: Set<String> = setOf("MOVIE", "SERIES")
+
+    fun favouriteKey(kind: String, itemKey: String): String = kind + "|" + itemKey
+
+    fun splitFavouriteKey(key: String): Pair<String, String>? {
+        val bar = key.indexOf('|')
+        if (bar <= 0 || bar == key.length - 1) return null
+        return key.substring(0, bar) to key.substring(bar + 1)
     }
 }
+

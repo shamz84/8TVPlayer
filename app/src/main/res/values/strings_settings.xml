@@ -201,6 +201,12 @@
     <string name="settings_playlist_move_up">Move up</string>
     <string name="settings_guide_refresh">Refresh guide</string>
     <string name="settings_msg_guide_refreshing">Refreshing the guide in the background</string>
+    <string name="settings_household_synced">Shared watch list: synced %1$s</string>
+    <string name="settings_household_failed">Shared watch list: last sync failed %1$s</string>
+    <string name="settings_household_pending">Shared watch list: not synced yet</string>
+    <string name="settings_household_sync_now">Sync watch list</string>
+    <string name="settings_msg_household_synced">Watch list synced</string>
+    <string name="settings_msg_household_failed">Watch list sync failed</string>
     <string name="settings_playlist_move_down">Move down</string>
     <string name="settings_msg_override_not_saved">Not saved: %1$s</string>
     <string name="settings_msg_invalid_language">Enter a language code such as en or in-ta</string>

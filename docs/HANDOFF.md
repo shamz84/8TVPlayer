@@ -1,6 +1,6 @@
 # 8TV Player: Android handoff
 
-Updated: 2026-11-23
+Updated: 2026-11-30
 
 ## Where things are
 
@@ -41,7 +41,7 @@ Updated: 2026-11-23
 - **Verification:** focused player/catch-up, EPG import, TV/mobile guide, gesture and settings tests passed in their respective runs; this is not a full-suite or release-lint claim. Measure real-device guide-open and scroll latency, and test channel restoration, quick double-Left, long Back in players/dialogs, catch-up seek/rebuffer, and the settings label on older and newer Fire TV devices. Ask before installation because playback is interrupted.
 - **ADB reliability (2026-11-23):** `.226` was listed offline while it answered ping and accepted TCP on 5555, but closed the ADB handshake immediately; `.96` answered the same probe normally. Toggling ADB debugging off and on on the Stick restored the connection, which stayed responsive for a 30-second check. This suggests a stuck ADB service, not a proven cause; the logs held no adbd or Wi-Fi disconnect entries. If it recurs, capture logs while it is offline. ADB sessions can be reset with `adb disconnect` / `adb connect` first.
 - **`.96` partial guide data (2026-11-23):** the user reported many channels, including ITV 1, with no listings; Settings showed the last import at 01:34 that day, although a refresh had been requested that morning. The log buffer (256 KiB) no longer held that morning's import, so why it did not record a newer import is unknown. The release app is not debuggable, so its database could not be read over ADB. A refresh triggered at 21:50 completed at 21:52: 9,474/10,429 entries matched (override 9,055, provider 419), 270,973 staged, 166,739 published, 46,932 pruned. The user then confirmed ITV 1 and most other affected channels show listings. The 955 unmatched entries were not investigated and may include duplicates. To diagnose a future occurrence, capture `logcat` during the refresh; the import messages are redacted and contain no URLs or names.
-- **Guide refresh interval (2026-11-25):** Settings → App has "Refresh TV guide every" (TV and phone), with choices of 6, 12, 24 and 48 h. The default is 24 h (`SyncPreferences.guideRefreshHours`, key `sync.guideRefreshHours`, range 1–168).
+- **Guide refresh interval (2026-11-25):** Settings → App has "Refresh TV guide every" (TV and phone), with choices of 6, 12, 24 and 48 h. The default is 12 h since 2026-11-30, previously 24 h (`SyncPreferences.guideRefreshHours`, key `sync.guideRefreshHours`, range 1–168).
   - Changing it re-schedules every playlist's periodic guide work with `ExistingPeriodicWorkPolicy.UPDATE`. New schedules (onboarding, override change, catalog chain, pipeline guide step, startup) use the chosen interval.
   - The periodic work still needs an idle device and an unmetered network. So while the app is on screen, `MainActivity` runs `AppContainer.keepGuideFresh()`. It checks straight away, every 15 minutes and whenever the interval changes, using `core/sync/.../epg/GuideFreshness.kt`.
   - The check queues a network-only import for any guide that has never been imported or is older than the interval. It skips playlists with an import already queued or running (the `epg-sync-<id>` one-time work, the periodic work while it runs, or a pipeline GUIDE step: `PlaylistOrchestrator.isGuideStepActive`). It waits an hour after a failed attempt.
@@ -108,8 +108,8 @@ Updated: 2026-11-23
 3. U14 remainder: time-to-picture and quality comparison with TiviMate on the same stream/device, buffer/startup tuning, Baseline Profiles and release device matrix. First-tune background index warm-up is implemented but not measured; video-quality difference remains undiagnosed. Signed release packaging is complete, not device-accepted.
 4. Older device checks: D-pad focus restoration, PIN pad, 4K HEVC/HDR output, tunneling and frame-rate switching, catch-up landing within ±1 min, rotation on phone.
 5. Candidate skip/picture follow-ups, not yet implemented: visible TheIntroDB credit, Settings toggle for skip prompts, persistent span cache, IntroDB (IMDb) fallback, and controls for changing picture format during live playback. Verify external-service terms/rate limits before adding integrations.
-6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented.
-7. Cross-device sync of favourites and watched status: options recorded in the plan under Scope Boundaries > Deferred to Follow-Up Work (export/import, peer-to-peer LAN, home sync service, Drive appDataFolder). Waiting on the user's choice: is there an always-on host, and should data be shared per person or household-wide?
+6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented. User reported 2026-11-30 that the guide works on 0.1.9 and that 12 h works better; the default is now 12 h (uncommitted).
+7. Household watch sync: implemented 2026-11-30 (uncommitted, not in a release yet). Setup: `tools/household-sync/README.md` (deploy `Code.gs`, `household_sync_setup.py`, rebuild playlists). Then build a release, install, and confirm on two TVs that watched/progress/favourites/picks cross over and that removals propagate.
 8. Open a PR when ready.
 
 ## Known issues
