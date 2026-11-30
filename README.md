@@ -1,6 +1,6 @@
-# Playlist Player (Android)
+# 8TV Player
 
-A native Android app for Fire TV (Fire OS 6/7/8) and phones that plays the playlists produced by this repository's pipeline. It loads a playlist from a shared Google Drive file ID or an M3U URL, and offers live TV with a guide and catch-up, movies and series, search, favourites, continue watching, and a parental PIN. It ships no content and suggests none.
+A native Android app for Fire TV (Fire OS 6/7/8) and phones that plays the playlists produced by the [playlistCleaner](https://github.com/shamz84/playlistCleaner) pipeline. It loads a playlist from a shared Google Drive file ID or an M3U URL, and offers live TV with a guide and catch-up, movies and series, search, favourites, continue watching, and a parental PIN. It ships no content and suggests none.
 
 Package: `app.playlistplayer`. minSdk 25 (Android 7.1), targetSdk 36. The optimized release still requires device testing on Fire OS 6.
 
@@ -11,7 +11,7 @@ Package: `app.playlistplayer`. minSdk 25 (Android 7.1), targetSdk 36. The optimi
 | `:core:model` | Kotlin JVM | Domain types |
 | `:core:parsing` | Kotlin JVM | M3U, XMLTV, account extraction |
 | `:core:consolidation` | Kotlin JVM | Title tokenizer, alternative versions, VOD title grouping |
-| `:core:network` | Kotlin JVM | Drive, M3U URL source, Xtream client, log redaction |
+| `:core:network` | Kotlin JVM | Drive, M3U URL source, Xtream client, TMDB, TheIntroDB, Google sign-in and Drive app folder (watch sync), log redaction |
 | `:core:database` | Android library | Room with bundled SQLite (FTS5 search) |
 | `:core:player` | Android library | Media3 playback, failover, catch-up |
 | `:core:sync` | Android library | WorkManager workers, encrypted secret store |
@@ -30,7 +30,7 @@ cd Z:\training\playlistCleaner\android
 
 Run one module, for example `.\gradlew.bat :core:parsing:test --console=plain`. Always use the wrapper (`gradlew.bat`). Unit tests (JVM and Robolectric) are the test gate; there is no connected-device test run yet.
 
-Optional untracked settings, read from `android/local.properties` or the environment:
+Optional untracked settings, read from `local.properties` or the environment:
 
 | Purpose | local.properties | Environment |
 |---|---|---|
@@ -48,3 +48,11 @@ Never commit these values, provider hostnames, credentials, Drive file IDs or fu
 - [Distribution and sideloading](docs/distribution.md): devices, building, installing.
 - [Provider spike](docs/provider-spike.md): redacted provider behaviour the design depends on.
 - [Plan](../docs/plans/2026-10-29-001-feat-android-iptv-player-plan.md): requirements and implementation units.
+
+## Privacy and watch sync
+
+Watch sync is optional: TVs signed in to the same Google account share watched status, resume points, favourite films and shows, and version picks through a hidden app folder in that account's Drive. See the [privacy policy](https://shamz84.github.io/8TVPlayer/privacy.html) and `docs/watch-sync-setup.md`.
+
+## Licence
+
+GPL-3.0, see `LICENSE`.

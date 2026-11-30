@@ -20,7 +20,7 @@ The owner creates the Google sign-in client once. The client ID and secret go in
 
 ## 2. Add them to the build
 
-Put both values in `android/local.properties`. That file is git-ignored; never commit it.
+Put both values in `local.properties`. That file is git-ignored; never commit it.
 
 ```properties
 google.oauthClientId=<client id>.apps.googleusercontent.com

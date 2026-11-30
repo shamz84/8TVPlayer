@@ -41,3 +41,21 @@ local.properties
 # Root patterns protecting credentials/playlists (8k*.m3u, credentials*.json, gdrive_*.json,
 # xtream_api_config*.json, .env) intentionally stay in force here.
 !*.xml
+
+# ---------------------------------------------------------------------------
+# Secrets and personal data (previously enforced by playlistCleaner's root .gitignore).
+# ---------------------------------------------------------------------------
+*.p12
+*.pem
+.env
+credentials*.json
+gdrive_*.json
+xtream_api_config*.json
+*.dpapi
+# Personalised playlists embed provider credentials; test fixtures use example.invalid.
+*.m3u
+*.m3u8
+!**/src/test/resources/*.m3u
+# Built packages
+*.apk
+*.aab

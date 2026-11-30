@@ -22,7 +22,7 @@ cd Z:\training\playlistCleaner\android
 .\gradlew.bat assembleDebug
 ```
 
-`android/local.properties` holds `sdk.dir` and is untracked.
+`local.properties` holds `sdk.dir` and is untracked.
 
 Debug APK: `app\build\outputs\apk\debug\app-debug.apk`.
 
@@ -42,10 +42,10 @@ package does not apply to this test package, so Drive imports may need separate 
 The debug playback harness is exported and is intended only for trusted test devices. This build
 is intended for testing, and debug performance may differ from the optimized release.
 
-Release APK: provide signing details in `android/local.properties` (untracked):
+Release APK: provide signing details in `local.properties` (untracked):
 
 ```
-release.storeFile=<path to keystore, relative to android/ or absolute>
+release.storeFile=<path to keystore, relative to the repository root or absolute>
 release.storePassword=<store password>
 release.keyAlias=<alias>
 release.keyPassword=<key password>
