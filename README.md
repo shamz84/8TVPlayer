@@ -1,6 +1,6 @@
 # 8TV Player
 
-A native Android app for Fire TV (Fire OS 6/7/8) and phones that plays the playlists produced by the [playlistCleaner](https://github.com/shamz84/playlistCleaner) pipeline. It loads a playlist from a shared Google Drive file ID or an M3U URL, and offers live TV with a guide and catch-up, movies and series, search, favourites, continue watching, and a parental PIN. It ships no content and suggests none.
+A native Android app for Fire TV (Fire OS 6/7/8) and phones that plays the playlists. It loads a playlist from a shared Google Drive file ID or an M3U URL, and offers live TV with a guide and catch-up, movies and series, search, favourites, continue watching, and a parental PIN. It ships no content and suggests none.
 
 Package: `app.playlistplayer`. minSdk 25 (Android 7.1), targetSdk 36. The optimized release still requires device testing on Fire OS 6.
 
