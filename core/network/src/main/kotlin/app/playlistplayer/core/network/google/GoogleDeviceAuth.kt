@@ -57,7 +57,7 @@ class GoogleAuthException(message: String, val reason: Reason) : Exception(messa
 
 /**
  * Google OAuth for TVs and limited-input devices (code on the TV, approval on a phone). Scopes are
- * limited to the app's hidden Drive folder plus the account email shown in Settings.
+ * limited to files the app creates in Drive plus the account email shown in Settings.
  */
 class GoogleDeviceAuth(
     private val httpClient: OkHttpClient,
@@ -172,8 +172,11 @@ class GoogleDeviceAuth(
     private data class UserInfoDto(val email: String? = null)
 
     companion object {
-        /** The app's hidden Drive folder (non-sensitive), plus the account email for Settings. */
-        val SCOPES = listOf("openid", "email", "https://www.googleapis.com/auth/drive.appdata")
+        /**
+         * Files the app creates in Drive (`drive.file`, non-sensitive: no access to other files), plus
+         * the account email for Settings. The TV flow rejects `drive.appdata` with `invalid_scope`.
+         */
+        val SCOPES = listOf("openid", "email", "https://www.googleapis.com/auth/drive.file")
 
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     }

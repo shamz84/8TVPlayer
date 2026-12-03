@@ -31,7 +31,7 @@ class GoogleDeviceAuthTest {
     private val code = DeviceCode("device-secret", "ABCD-EFGH", "https://www.google.com/device", 1800, 5)
 
     @Test
-    fun startRequestsTheDriveAppFolderScopeAndReturnsTheCodeToShow() = runBlocking<Unit> {
+    fun startRequestsTheDriveFileScopeAndReturnsTheCodeToShow() = runBlocking<Unit> {
         server.enqueue(json("""{"device_code":"dc","user_code":"ABCD-EFGH","verification_url":"https://www.google.com/device","expires_in":1800,"interval":5}"""))
 
         val started = auth().start()
@@ -43,7 +43,8 @@ class GoogleDeviceAuthTest {
         assertThat(request.url.encodedPath).isEqualTo("/device/code")
         val body = request.body!!.utf8()
         assertThat(body).contains("client_id=client-id")
-        assertThat(body).contains("drive.appdata")
+        assertThat(body).contains("drive.file")
+        assertThat(body).doesNotContain("drive.appdata")
         assertThat(body).doesNotContain("client-secret")
     }
 

@@ -11,7 +11,7 @@ The owner creates the Google sign-in client once. The client ID and secret go in
 3. **APIs & Services → OAuth consent screen** (also called "Google Auth Platform → Branding / Audience"):
    - User type: **External**.
    - App name **8TV Player**, plus a support email and a developer contact email.
-   - **Data access → Add or remove scopes**: add `.../auth/drive.appdata`, `openid` and `.../auth/userinfo.email`. All three are non-sensitive.
+   - **Data access → Add or remove scopes**: add `.../auth/drive.file`, `openid` and `.../auth/userinfo.email`. All three are non-sensitive. Do not use `drive.appdata`: Google's TV sign-in rejects it with `invalid_scope`.
    - **Audience → Publish app → In production.** This step matters: in "Testing", Google ends every sign-in after 7 days.
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
    - Application type: **TVs and Limited Input devices**.
@@ -39,7 +39,7 @@ Alternatively, set the environment variables `GOOGLE_OAUTH_CLIENT_ID` and `GOOGL
 
 ## Notes
 
-- **Access:** the app can only see its own hidden folder in that Google account (`drive.appdata`). It can't see or change any other Drive files.
+- **Access:** with `drive.file` the app only sees files it created itself, kept in an "8TV Player" folder in that account's Drive. It can't see or change any other Drive files.
 - **What's stored:** one small file per playlist, named from a hash of the playlist's source. TVs on the same playlist share a list; the playlist link itself never leaves the TV. The file holds title keys, positions, watched flags, version ids and timestamps.
 - **Signing out:** "Sign out" forgets the account on that TV only; the lists stay in the account. Revoking 8TV Player at <https://myaccount.google.com/permissions> signs out every TV the next time it syncs.
 - **Verification:** Google's basic verification (app name, logo, privacy policy URL) removes the "unverified app" warning. Because the app only asks for non-sensitive scopes, no security review is needed.

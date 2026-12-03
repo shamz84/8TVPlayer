@@ -29,7 +29,7 @@ Google Drive cannot be written without a signed-in Google account, even for a fi
 
 - R6. A household is the set of TVs signed in to the same Google account. Within it, TVs on the same playlist share one list.
 - R7. Setup happens entirely in the app: Settings → Set up watch sync shows a code to approve on a phone. Nothing is configured on a PC.
-- R8. The app only accesses its own hidden folder in the account (no other Drive files), and the list is readable only by that account.
+- R8. The app only accesses files it created in the account (no other Drive files), and the list is readable only by that account.
 - R9. A TV can sign out, and revoking the app in the Google account signs out every TV on its next sync.
 
 **Sync behaviour**
@@ -47,7 +47,7 @@ Google Drive cannot be written without a signed-in Google account, even for a fi
 ## Key Decisions
 
 - **In-app Google sign-in, no relay:** device-code sign-in (TV shows a code, the user approves on a phone) is simplest for non-technical users and needs nothing on a PC. An owner-hosted Apps Script relay with per-household keys was built first and replaced the same day, because its setup (deploying a script, generating keys, pasting hashes) was too technical.
-- **Hidden app folder (`drive.appdata`):** this scope is allowed in Google's TV sign-in flow and classed as non-sensitive. The app can't see the user's other files.
+- **App-created files (`drive.file`) in an "8TV Player" folder:** non-sensitive, and the app can't see the user's other files. The hidden app folder (`drive.appdata`) was the first choice, but Google's TV sign-in rejects it with `invalid_scope` despite the documentation listing it (found on device, 2026-12-02).
 - **One list per playlist, named by a hash of the playlist source:** titles are identified per playlist, so only TVs on the same playlist can match items. The source itself never leaves the TV.
 - **Full local state on every sync:** each sync reads the list, merges, and writes when changed. A write lost to a simultaneous write from another TV heals on the next sync.
 - **Rejected options:** a built-in Google service-account key (anyone unpacking the APK gains write access); copying a script into other people's accounts (Google can't deploy and authorise it for them).

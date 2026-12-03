@@ -38,7 +38,7 @@ data class HouseholdItem(
     val watched: Boolean? = null,
 )
 
-/** The shared list file: one per playlist in the signed-in account's hidden app folder. */
+/** The shared list file: one per playlist in the app's "8TV Player" folder in the signed-in account's Drive. */
 @Serializable
 data class HouseholdDoc(val v: Int = 1, val items: List<HouseholdItem> = emptyList())
 
@@ -47,12 +47,14 @@ class HouseholdSyncException(message: String, val reason: Reason) : Exception(me
     enum class Reason { NOT_SIGNED_IN, AUTH, NETWORK, HTTP, BAD_RESPONSE }
 }
 
-/** A file in the app folder: its Drive id and parsed content. */
+/** A watch list file: its Drive id and parsed content. */
 class AppDataFile(val id: String, val doc: HouseholdDoc)
 
 /**
- * Drive v3 `appDataFolder` access with a caller-supplied access token: find, read, create and
- * overwrite small JSON files. The folder is hidden from the user's Drive and from other apps.
+ * Drive v3 access with the `drive.file` scope and a caller-supplied access token: find, read,
+ * create and overwrite small JSON files in an app-created "8TV Player" folder. With `drive.file`
+ * the app only sees files it created itself, never the user's other files. Google's TV sign-in
+ * flow rejects the hidden `drive.appdata` folder scope, hence a visible folder.
  */
 class DriveAppDataClient(
     private val httpClient: OkHttpClient,
@@ -62,18 +64,13 @@ class DriveAppDataClient(
 ) {
     /** The named file, or null when it does not exist yet. */
     suspend fun read(accessToken: String, name: String): AppDataFile? = withContext(ioDispatcher) {
-        val list = apiBaseUrl.newBuilder().addPathSegment("files")
-            .addQueryParameter("spaces", "appDataFolder")
-            .addQueryParameter("q", "name = '${name.replace("'", "")}' and trashed = false")
-            .addQueryParameter("fields", "files(id)")
-            .addQueryParameter("pageSize", "10")
-            .build()
-        val id = decode(FileListDto.serializer(), call(get(list, accessToken))).files.firstOrNull()?.id ?: return@withContext null
+        val id = find(accessToken, "name = '${quote(name)}' and mimeType != '$FOLDER_TYPE' and trashed = false")
+            ?: return@withContext null
         val media = apiBaseUrl.newBuilder().addPathSegment("files").addPathSegment(id).addQueryParameter("alt", "media").build()
         AppDataFile(id, decode(HouseholdDoc.serializer(), call(get(media, accessToken))))
     }
 
-    /** Writes [doc] to [existing], or creates the named file in the app folder. */
+    /** Writes [doc] to [existing], or creates the named file in the app's folder. */
     suspend fun write(accessToken: String, existing: AppDataFile?, name: String, doc: HouseholdDoc): Unit = withContext(ioDispatcher) {
         val content = json.encodeToString(HouseholdDoc.serializer(), doc).toRequestBody(JSON_TYPE)
         val request = if (existing != null) {
@@ -82,7 +79,8 @@ class DriveAppDataClient(
             Request.Builder().url(url).patch(content)
         } else {
             val url = uploadBaseUrl.newBuilder().addPathSegment("files").addQueryParameter("uploadType", "multipart").build()
-            val metadata = """{"name":${JsonPrimitive(name)},"parents":["appDataFolder"]}"""
+            val folderId = folder(accessToken)
+            val metadata = """{"name":${JsonPrimitive(name)},"mimeType":"application/json","parents":[${JsonPrimitive(folderId)}]}"""
             val body = MultipartBody.Builder().setType(RELATED)
                 .addPart(metadata.toRequestBody(JSON_TYPE))
                 .addPart(content)
@@ -91,6 +89,28 @@ class DriveAppDataClient(
         }
         call(request.header("Authorization", "Bearer $accessToken").build())
     }
+
+    /** The app's "8TV Player" folder, created on first use. */
+    private fun folder(accessToken: String): String {
+        find(accessToken, "name = '${quote(FOLDER_NAME)}' and mimeType = '$FOLDER_TYPE' and trashed = false")?.let { return it }
+        val url = apiBaseUrl.newBuilder().addPathSegment("files").addQueryParameter("fields", "id").build()
+        val body = """{"name":${JsonPrimitive(FOLDER_NAME)},"mimeType":"$FOLDER_TYPE"}""".toRequestBody(JSON_TYPE)
+        val created = call(Request.Builder().url(url).post(body).header("Authorization", "Bearer $accessToken").build())
+        return decode(FileDto.serializer(), created).id
+    }
+
+    /** The first file matching [query] among those this app created, or null. */
+    private fun find(accessToken: String, query: String): String? {
+        val list = apiBaseUrl.newBuilder().addPathSegment("files")
+            .addQueryParameter("q", query)
+            .addQueryParameter("fields", "files(id)")
+            .addQueryParameter("orderBy", "createdTime")
+            .addQueryParameter("pageSize", "10")
+            .build()
+        return decode(FileListDto.serializer(), call(get(list, accessToken))).files.firstOrNull()?.id
+    }
+
+    private fun quote(value: String) = value.replace("\\", "").replace("'", "")
 
     private fun get(url: HttpUrl, accessToken: String) =
         Request.Builder().url(url).header("Authorization", "Bearer $accessToken").build()
@@ -127,6 +147,10 @@ class DriveAppDataClient(
     companion object {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val RELATED = "multipart/related".toMediaType()
+
+        /** Visible in the user's Drive; holds one watch list per playlist. */
+        const val FOLDER_NAME = "8TV Player"
+        private const val FOLDER_TYPE = "application/vnd.google-apps.folder"
         private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
     }
 }

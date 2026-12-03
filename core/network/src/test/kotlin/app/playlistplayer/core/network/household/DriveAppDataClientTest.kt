@@ -28,7 +28,7 @@ class DriveAppDataClientTest {
     private fun json(body: String, code: Int = 200) = MockResponse.Builder().code(code).setHeader("Content-Type", "application/json").body(body).build()
 
     @Test
-    fun readFindsTheFileInTheAppFolderAndDownloadsIt() = runBlocking<Unit> {
+    fun readFindsTheAppsFileAndDownloadsIt() = runBlocking<Unit> {
         server.enqueue(json("""{"files":[{"id":"f1"}]}"""))
         server.enqueue(json("""{"v":1,"items":[{"t":"pick","k":"m:dune","u":7,"versionId":"v2"}]}"""))
 
@@ -37,8 +37,10 @@ class DriveAppDataClientTest {
         assertThat(file.id).isEqualTo("f1")
         assertThat(file.doc.items).containsExactly(HouseholdItem(t = "pick", k = "m:dune", u = 7, versionId = "v2"))
         val list = server.takeRequest()
-        assertThat(list.url.queryParameter("spaces")).isEqualTo("appDataFolder")
-        assertThat(list.url.queryParameter("q")).isEqualTo("name = 'watch-abc.json' and trashed = false")
+        assertThat(list.url.queryParameter("spaces")).isNull()
+        assertThat(list.url.queryParameter("q")).isEqualTo(
+            "name = 'watch-abc.json' and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
+        )
         assertThat(list.headers["Authorization"]).isEqualTo("Bearer $token")
         assertThat(server.takeRequest().url.queryParameter("alt")).isEqualTo("media")
     }
@@ -50,7 +52,8 @@ class DriveAppDataClientTest {
     }
 
     @Test
-    fun aNewFileIsCreatedInTheAppFolderAndAnExistingOneIsOverwritten() = runBlocking<Unit> {
+    fun aNewFileIsCreatedInTheAppsFolderAndAnExistingOneIsOverwritten() = runBlocking<Unit> {
+        server.enqueue(json("""{"files":[{"id":"folder1"}]}"""))
         server.enqueue(json("""{"id":"f2"}"""))
         server.enqueue(json("""{"id":"f1"}"""))
         val doc = HouseholdDoc(items = listOf(HouseholdItem(t = "fav", k = "MOVIE|m:dune", u = 5)))
@@ -58,17 +61,37 @@ class DriveAppDataClientTest {
         client().write(token, null, "watch-abc.json", doc)
         client().write(token, AppDataFile("f1", HouseholdDoc()), "watch-abc.json", doc)
 
+        val folderLookup = server.takeRequest()
+        assertThat(folderLookup.url.queryParameter("q")).isEqualTo(
+            "name = '8TV Player' and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        )
         val create = server.takeRequest()
         assertThat(create.method).isEqualTo("POST")
         assertThat(create.url.queryParameter("uploadType")).isEqualTo("multipart")
         val createBody = create.body!!.utf8()
-        assertThat(createBody).contains("\"parents\":[\"appDataFolder\"]")
+        assertThat(createBody).contains("\"parents\":[\"folder1\"]")
         assertThat(createBody).contains("\"name\":\"watch-abc.json\"")
         assertThat(createBody).contains("\"k\":\"MOVIE|m:dune\"")
         val update = server.takeRequest()
         assertThat(update.method).isEqualTo("PATCH")
         assertThat(update.url.encodedPath).isEqualTo("/upload/drive/v3/files/f1")
         assertThat(update.body!!.utf8()).doesNotContain("null")
+    }
+
+    @Test
+    fun theFolderIsCreatedOnFirstUse() = runBlocking<Unit> {
+        server.enqueue(json("""{"files":[]}"""))
+        server.enqueue(json("""{"id":"newFolder"}"""))
+        server.enqueue(json("""{"id":"f2"}"""))
+
+        client().write(token, null, "watch-abc.json", HouseholdDoc())
+
+        server.takeRequest()
+        val folder = server.takeRequest()
+        assertThat(folder.method).isEqualTo("POST")
+        assertThat(folder.url.encodedPath).isEqualTo("/drive/v3/files")
+        assertThat(folder.body!!.utf8()).contains("\"mimeType\":\"application/vnd.google-apps.folder\"")
+        assertThat(server.takeRequest().body!!.utf8()).contains("\"parents\":[\"newFolder\"]")
     }
 
     @Test

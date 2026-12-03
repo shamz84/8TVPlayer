@@ -51,7 +51,7 @@ Never commit these values, provider hostnames, credentials, Drive file IDs or fu
 
 ## Privacy and watch sync
 
-Watch sync is optional: TVs signed in to the same Google account share watched status, resume points, favourite films and shows, and version picks through a hidden app folder in that account's Drive. See the [privacy policy](https://shamz84.github.io/8TVPlayer/privacy.html) and `docs/watch-sync-setup.md`.
+Watch sync is optional: TVs signed in to the same Google account share watched status, resume points, favourite films and shows, and version picks through a small "8TV Player" folder in that account's Drive (the app can only see files it created). See the [privacy policy](https://shamz84.github.io/8TVPlayer/privacy.html) and `docs/watch-sync-setup.md`.
 
 ## Licence
 
