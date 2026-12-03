@@ -24,7 +24,7 @@ Requires JDK 21 and the Android SDK. In PowerShell:
 ```powershell
 $env:JAVA_HOME = "$env:LOCALAPPDATA\DevTools\jdk21"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-cd Z:\training\playlistCleaner\android
+cd Z:\training\8TVPlayer
 .\gradlew.bat assembleDebug test --console=plain
 ```
 

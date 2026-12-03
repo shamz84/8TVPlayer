@@ -1,13 +1,13 @@
 # 8TV Player: Android handoff
 
-Updated: 2026-11-30
+Updated: 2026-12-03
 
 ## Where things are
 
-- Repo: `shamz84/8TVPlayer` (local `Z:\training\8TVPlayer`), branch `main`. Moved from `shamz84/playlistCleaner` branch `feat/android-player` on 2026-11-30 with its full history; the playlist pipeline stays in playlistCleaner. The 0.1.7 session work (release branding, Fire OS 6 support, playback additions and this handoff) was committed on 2026-11-14 on top of `1809fb8`; the 2026-11-22–25 work and release 0.1.9 were committed and pushed on 2026-11-25.
+- Repo: `shamz84/8TVPlayer` (local `Z:\training\8TVPlayer`), branch `main`. Moved from `shamz84/playlistCleaner` branch `feat/android-player` on 2026-11-30 with its full history; the playlist pipeline stays in playlistCleaner. The 0.1.7 session work (release branding, Fire OS 6 support, playback additions and this handoff) was committed on 2026-11-14 on top of `1809fb8`; the 2026-11-22–25 work and release 0.1.9 were committed and pushed on 2026-11-25. On 2026-12-03 the `android/` folder and the local `feat/android-player` and `8tv-split` branches were removed from playlistCleaner (its pipeline-side doc and dependency changes went to its `main`); the remote `feat/android-player` branch still exists there.
 - Plan: `docs/plans/2026-10-29-001-feat-android-iptv-player-plan.md`. Units U1–U23 are implemented except measurement work U19; see the session addendum for later features and outstanding verification. Implementation is not equivalent to device acceptance.
 - Agent brief (environment, versions, module layout, every merged API, provider facts, open follow-ups): `docs/agent-build-brief.md`. Give it to any agent continuing the work.
-- Provider measurements: `docs/provider-spike.md`. Distribution and devices: `docs/distribution.md`. Operator guide: `docs/ANDROID_PLAYER_SETUP.md`.
+- Provider measurements: `docs/provider-spike.md`. Distribution and devices: `docs/distribution.md`. Operator guide (sharing per-user Drive files): playlistCleaner `docs/ANDROID_PLAYER_SETUP.md`.
 
 ## Toolchain (user-scoped, already installed)
 
@@ -53,6 +53,7 @@ Updated: 2026-11-30
   - Installed over the existing app on `.96`, `.90` and `.226` on 2026-11-25; each reports versionCode 10 / 0.1.9. Device acceptance has not been recorded, and full release lint has not been run.
 - **Release 0.2.0 / code 11 (2026-11-30), rebuilt from this repo:** built from 8TVPlayer commit `1863a60` (app code identical to playlistCleaner `2ba5153`) plus `local.properties` holding the Google OAuth client. Output `app/build/outputs/apk/release/app-release.apk`, APK SHA-256 `9E7A695FF2ACEE9970F66A2CC43658C119E8EEF4693803E546A725FC5B43B415`, signing certificate as below. The earlier playlistCleaner build of the same code was SHA-256 `C304…F18F`. Installed in place (as `8player.apk`, same hash) on `.96`, `.90` and `.226` on 2026-12-02; each reports versionCode 11 / 0.2.0. Watch sync sign-in not yet tried on a device.
   - First build details: Signed with the 8TV release key (same certificate SHA-256 `75761656…3ffa`), zipaligned, 8.5 MB, APK SHA-256 `C3046605513B2E7E442613CFE7A1DC4B3D242116FA6F2F95AB6EBC575182F18F`. Not yet installed; full release lint not run.
+- **Release 0.2.1 / code 12 (2026-12-02):** the watch sync sign-in fix below, built from the working tree committed as `2ec32fb`, plus `local.properties`. Same release key and certificate. APK SHA-256 `3FEA364A3A7C123F540684F269A081E2846B9E0C59219081369E3AD48897268F`. Installed in place on `.226` and `.96` (each reports versionCode 12 / 0.2.1); `.90` is still on 0.2.0. Watch sync sign-in on a device not yet confirmed.
 - **Watch sync sign-in fix (2026-12-02):** on 0.2.0 every TV showed "Could not sign in": Google's device-code endpoint answers `invalid_scope` for `drive.appdata` (and `drive.appfolder`), although its documentation lists them. Switched to `drive.file` with an app-created "8TV Player" folder (`DriveAppDataClient`), updated the consent screen, privacy page and docs. Verified from the PC that `openid email drive.file` is accepted.
 - **Watch sync Google setup (2026-11-30):** Cloud project `8TV Player` (`tv-player-516322`, owner's personal account) with Drive API enabled, consent screen External with `drive.file`, `openid` and `userinfo.email` (all non-sensitive; `drive.appdata` removed 2026-12-02 because the TV sign-in rejects it), and a "TVs and Limited Input devices" client (id and secret only in `local.properties`). Published **In production** on 2026-11-30 (no verification needed: no logo, non-sensitive scopes), so sign-ins no longer end after 7 days; until basic verification the consent screen shows an "unverified app" warning. Branding: home page `https://shamz84.github.io/8TVPlayer/`, privacy policy `https://shamz84.github.io/8TVPlayer/privacy.html` (from the `gh-pages` branch), authorised domain `shamz84.github.io`. GitHub Pages must be enabled in the repo settings (source: `gh-pages`, `/`).
 - **Known observations:** `.226` (Fire OS 6) displayed a generic release launcher tile; no root cause was confirmed and the user chose not to change it. A screensaver appeared once during catch-up, but the user later reported it seemed okay; its cause remains unconfirmed and no screensaver fix was made.
@@ -112,9 +113,9 @@ Updated: 2026-11-30
 3. U14 remainder: time-to-picture and quality comparison with TiviMate on the same stream/device, buffer/startup tuning, Baseline Profiles and release device matrix. First-tune background index warm-up is implemented but not measured; video-quality difference remains undiagnosed. Signed release packaging is complete, not device-accepted.
 4. Older device checks: D-pad focus restoration, PIN pad, 4K HEVC/HDR output, tunneling and frame-rate switching, catch-up landing within ±1 min, rotation on phone.
 5. Candidate skip/picture follow-ups, not yet implemented: visible TheIntroDB credit, Settings toggle for skip prompts, persistent span cache, IntroDB (IMDb) fallback, and controls for changing picture format during live playback. Verify external-service terms/rate limits before adding integrations.
-6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented. User reported 2026-11-30 that the guide works on 0.1.9 and that 12 h works better; the default is now 12 h (uncommitted).
-7. Watch sync (household): in-app Google sign-in implemented 2026-11-30 for 0.2.0. The owner must first create the Google OAuth client (`docs/watch-sync-setup.md`) and add it to `local.properties`; then build, install, sign in on two TVs with the same Google account and confirm watched/progress/favourites/picks and removals cross over.
-8. Open a PR when ready.
+6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented. User reported 2026-11-30 that the guide works on 0.1.9 and that 12 h works better; the default is 12 h since 0.2.0.
+7. Watch sync (household): in-app Google sign-in with `drive.file`, in 0.2.1. The Google OAuth client is set up and In production (`docs/watch-sync-setup.md`). Install 0.2.1 on `.90`, then sign in on two TVs with the same Google account and confirm watched/progress/favourites/picks and removals cross over.
+8. Work is committed straight to `main` in this repo; use feature branches and PRs for larger changes.
 
 ## Known issues
 

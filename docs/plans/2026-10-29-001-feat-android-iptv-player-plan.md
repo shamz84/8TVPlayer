@@ -6,7 +6,7 @@ date: 2026-10-29
 
 # feat: Android IPTV player for Fire TV and mobile
 
-**Current implementation:** `playlistCleaner/android` on `feat/android-player`, branded **8TV Player**. The original implementation units below retain their planning-era path conventions. The session addenda record later scope, current behavior and remaining verification; where they differ from original requirements (notably R5 and device support), they supersede them.
+**Current implementation:** repo `shamz84/8TVPlayer` (branch `main`), branded **8TV Player**; moved from `playlistCleaner/android` on `feat/android-player` on 2026-11-30. The original implementation units below retain their planning-era path conventions (`android/` prefixes now mean the repo root). The session addenda record later scope, current behavior and remaining verification; where they differ from original requirements (notably R5 and device support), they supersede them.
 
 ## Summary
 
@@ -113,9 +113,9 @@ Users may also hold more than one provider or playlist. They need to add them si
 - Pipeline emitting machine-readable variant/quality metadata to replace app-side heuristics.
 - Optional FFmpeg audio extension for codecs the device cannot decode or pass through (local build plus licence review).
 - Remote config or crash reporting (must not leak stream URLs when added).
-- Sharing favourites and watched status between devices. Options below were recorded on 2026-11-14. **Chosen 2026-11-30:** a household-scoped list stored in a Drive file behind an owner-hosted Google Apps Script relay, with no sign-in on TVs and per-TV Google sign-in deferred. Requirements: `docs/brainstorms/2026-11-30-household-watch-sync-requirements.md`.
+- Sharing favourites and watched status between devices. Options below were recorded on 2026-11-14. **Chosen 2026-11-30, now implemented:** a household-scoped list in the signed-in Google account's Drive, using in-app Google sign-in (an owner-hosted Apps Script relay was tried first and dropped as too technical). See the 2026-11-30 and 2026-12-03 addenda. Requirements: `docs/brainstorms/2026-11-30-household-watch-sync-requirements.md`.
 
-#### Cross-device sync of favourites and watched status (options, not started)
+#### Cross-device sync of favourites and watched status (options recorded 2026-11-14; superseded by watch sync)
 
 Current state: personal data lives only in each device's Room tables (`favourite`, `playback_progress`, `title_pick`, `last_channel`, `recent_channel`, `title_override` in `core/database/src/main/kotlin/app/playlistplayer/core/database/entity/UserDataEntities.kt`). Rows are keyed by the local auto-increment `playlistId`, which differs per device. Channel keys `s:<streamId>` are stable across devices for Xtream; `o:<ordinal>` keys (plain M3U) are not stable if the playlist order changes. Merged `VodTitle.key` values match when both devices index the same playlist version.
 
@@ -124,7 +124,7 @@ Current state: personal data lives only in each device's Room tables (`favourite
 | 1. Export / import | Settings action shows a QR / 6-digit code; the other device pulls a one-off snapshot over the LAN. | Smallest build; no server or background work. | One-off copy; watched state drifts again. |
 | 2. Peer-to-peer LAN sync | Each app advertises via Android NSD (mDNS, available on API 25) and runs a small embedded HTTP server; paired devices exchange changes since last sync on start, resume and after changes. | No extra hardware. | Both devices must be running; Fire TV kills background apps, so sync happens only while open. Embedded server, pairing and N-way merge make it the largest build. |
 | 3. Home sync service | Small container next to the pipeline's existing Docker deployment; devices push and pull deltas on start, resume and after changes. | Always available; server is the authority, so merging is simplest; a sleeping stick catches up on next launch; fits the repo's Docker target. | Needs an always-on host (NAS, Pi or PC). |
-| 4. Google Drive appDataFolder | Sync a small JSON file in Drive's hidden app folder. | Works off-LAN too. | Needs Google OAuth sign-in on Fire TV (awkward); not LAN-only. |
+| 4. Google Drive appDataFolder | Sync a small JSON file in Drive's hidden app folder (later found unusable: Google's TV sign-in rejects the scope). | Works off-LAN too. | Needs Google OAuth sign-in on Fire TV (awkward); not LAN-only. |
 
 Foundations any option needs:
 - Stable cross-device playlist key: a hash (for example SHA-256) of the SecureStore source reference (Drive file id / M3U URL). Never send the raw value; it is a secret.
@@ -1084,6 +1084,15 @@ This addendum records work requested after the original units. **Implemented** m
 - **Guide refresh default:** changed from 24 h to 12 h after user feedback. Startup now re-schedules periodic guide work with `UPDATE`, so existing installs move to the new interval.
 - **Dependency security update:** a library audit found vulnerable Python transitive versions on the host (certifi, urllib3, oauthlib). They were upgraded, and `requirements.txt` now sets minimum versions. Android release dependencies had no applicable advisories (guava via Media3 is not reachable: no Java deserialisation).
 
+## Session addendum — watch sync sign-in fix and repo move (2026-12-03)
+
+- **Release 0.2.0 / code 11:** the in-app sign-in build, installed on `.96`, `.90` and `.226` on 2026-12-02. Every TV showed "Couldn't sign in".
+- **Cause and fix:** Google's device-code endpoint answers `invalid_scope` for `drive.appdata`, although its documentation lists the scope for TV sign-in. Watch sync now uses `drive.file`: the app creates a visible "8TV Player" folder and can only see files it created there. The consent screen, the privacy page and the docs were updated, and `DriveAppDataClientTest` covers folder creation.
+- **Release 0.2.1 / code 12:** the fix, committed as `2ec32fb`. Installed on `.226` and `.96`; `.90` is still on 0.2.0.
+- **Google Cloud:** project `8TV Player`, consent screen External and **In production** (sign-ins don't expire after 7 days). The home page and privacy policy are served by GitHub Pages from the repo's `gh-pages` branch: `https://shamz84.github.io/8TVPlayer/`.
+- **Repo move:** the app now lives in `shamz84/8TVPlayer` with its full history, committed as Shamir Parmar. playlistCleaner keeps the pipeline, the operator guide `docs/ANDROID_PLAYER_SETUP.md` (now linking here) and the Python dependency floors. Its `android/` folder and local branches were removed.
+- **Remaining:** install 0.2.1 on `.90`; sign in on two TVs with the same Google account and confirm that watched status, progress, favourites, picks and removals cross over (R1–R15 acceptance).
+
 ---
 
 ## System-Wide Impact
@@ -1132,6 +1141,6 @@ This addendum records work requested after the original units. **Implemented** m
 ## Documentation / Operational Notes
 
 - `shamz84/playlistCleaner: docs/ANDROID_PLAYER_SETUP.md`: set link-sharing once per personalized file, keep `overwrite_existing` enabled, and treat file IDs as secrets.
-- Add the new doc to `shamz84/playlistCleaner: docs/README.md` index.
+- Add the new doc to `shamz84/playlistCleaner: docs/README.md` index (done; on playlistCleaner `main`).
 - App repo `docs/provider-spike.md` records provider behaviour that later debugging depends on.
 - App repo `docs/distribution.md` covers sideload steps, supported devices and the Vega limitation.

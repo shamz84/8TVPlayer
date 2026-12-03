@@ -18,7 +18,7 @@ Prerequisites: JDK 21 and the Android SDK (platform 36, build-tools 36.1.0). In 
 ```powershell
 $env:JAVA_HOME = "$env:LOCALAPPDATA\DevTools\jdk21"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-cd Z:\training\playlistCleaner\android
+cd Z:\training\8TVPlayer
 .\gradlew.bat assembleDebug
 ```
 
@@ -72,7 +72,7 @@ $env:RELEASE_STORE_FILE = Join-Path $signing '8tv-release.p12'
 $env:RELEASE_KEY_ALIAS = '8tv-player'
 $env:RELEASE_STORE_PASSWORD = [System.Net.NetworkCredential]::new('', $secure).Password
 $env:RELEASE_KEY_PASSWORD = $env:RELEASE_STORE_PASSWORD
-cd Z:\training\playlistCleaner\android
+cd Z:\training\8TVPlayer
 .\gradlew.bat :app:assembleRelease
 Remove-Item Env:RELEASE_STORE_PASSWORD, Env:RELEASE_KEY_PASSWORD
 ```

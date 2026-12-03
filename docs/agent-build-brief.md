@@ -1,8 +1,8 @@
 # Android build brief (shared by all unit agents)
 
 ## Location and plan
-- Repo: `Z:\training\playlistCleaner` (git branch `feat/android-player`). The Android project root is `Z:\training\playlistCleaner\android\`.
-- Plan: `docs/plans/2026-10-29-001-feat-android-iptv-player-plan.md`. Plan file paths are relative to the Android project root (`android/`); paths prefixed `playlistCleaner:` are relative to the repo root.
+- Repo: `shamz84/8TVPlayer` (local `Z:\training\8TVPlayer`, branch `main`); the repo root is the Android project root. Moved from `shamz84/playlistCleaner` (`android/` on `feat/android-player`) on 2026-11-30; the playlist pipeline stays in playlistCleaner.
+- Plan: `docs/plans/2026-10-29-001-feat-android-iptv-player-plan.md`. Plan file paths are relative to this repo's root (planning-era `android/` prefixes mean the same place); paths prefixed `playlistCleaner:` refer to the pipeline repo.
 - The orchestrator normally maintains the plan; update it when the user explicitly asks for a plan/documentation update. Do NOT run git add/commit/push. The orchestrator commits.
 - Never print, log, commit, or write into fixtures any provider hostnames, usernames, passwords, Drive tokens, or full stream URLs. Personalized playlists `8k_*.m3u` at repo root contain credentials in every URL.
 - Root `.gitignore` ignores `[Dd]ebug/`, `[Rr]elease/`, `[Bb]in/`, `[Oo]ut/`, `[Ll]og/` etc. `.gitignore` must re-include Android source sets (`!src/debug/`, `!src/release/` and so on) so source isn't silently ignored. Verify with `git check-ignore -v <path>` for any new file under a debug/release/bin/out/log folder.
@@ -10,8 +10,8 @@
 ## Toolchain (already installed, user-scoped)
 - JDK 21: `%LOCALAPPDATA%\DevTools\jdk21` → set `JAVA_HOME` to it in each shell.
 - Android SDK: `%LOCALAPPDATA%\Android\Sdk` (platform-tools, platforms;android-36, build-tools;36.1.0). Set `ANDROID_HOME` to it. `local.properties` holds `sdk.dir` (gitignored).
-- Gradle 9.8.2 distribution: `%LOCALAPPDATA%\DevTools\gradle-9.8.2` (use only to generate the wrapper; afterwards always use `android\gradlew.bat`).
-- Shell: PowerShell. Example: `$env:JAVA_HOME="$env:LOCALAPPDATA\DevTools\jdk21"; $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"; cd Z:\training\playlistCleaner\android; .\gradlew.bat :core:parsing:test --console=plain`
+- Gradle 9.8.2 distribution: `%LOCALAPPDATA%\DevTools\gradle-9.8.2` (use only to generate the wrapper; afterwards always use `gradlew.bat`).
+- Shell: PowerShell. Example: `$env:JAVA_HOME="$env:LOCALAPPDATA\DevTools\jdk21"; $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"; cd Z:\training\8TVPlayer; .\gradlew.bat :core:parsing:test --console=plain`
 - Fire TV devices have been reachable via ADB in recent sessions, but availability can change; confirm with `adb devices` before device work. The current handoff records which installs were performed and which device checks remain pending. No phone device verification is recorded. Unit tests (JVM) and Robolectric remain the repeatable test gates.
 
 ## Versions (verified current, Oct 2026)
@@ -63,7 +63,7 @@ If a version fails to resolve or is incompatible, pick the nearest working stabl
 - Catch-up: both path-style and timeshift.php work identically; start time interpreted in server timezone; Content-Length present and Range → 206, so native seeking works (Accept-Ranges header is non-standard — don't rely on it). TS sync byte at offset 172. Outside archive → 404. VOD supports Range.
 - Non-existent live/movie id → 405 (Cloudflare): treat as stream error (failover).
 
-## Already merged on feat/android-player (integrate with these; don't re-implement)
+## Already merged (integrate with these; don't re-implement)
 - `:core:player` `url` package: `StreamAccount(scheme, host, port?, username, password)` (redacting toString), `StreamUrlBuilder(account).live/movie/seriesEpisode`, `selectLiveFormat(pref, allowedFormats)`, `LiveFormatPreference {TS, HLS}`. `catchup` package: `CatchupTime`, `CatchupUrlStyle {PATH, PHP}` + `CatchupUrlStrategy.forStyle`, `CatchupEligibility.evaluate(now, ProgrammeWindow, CatchupCandidate, otherVersions)` → `CatchupDecision {NotEligible, PlayFromStart, RestartLive}`, `CatchupSession(... seekable)` → `seekTo` gives `NativeSeek`/`Rebuild`. Plain Kotlin, no Media3.
 - `:core:parsing` `xmltv` package: `XmlPullSource` abstraction (JVM `StaxXmlPullSource`; Android needs an adapter over `android.util.Xml.newPullParser()`), `GzipSniffer.wrap`, `XmltvTime.parseMillis`, `XmltvParser.parse(input, XmltvParseOptions(wantedChannelIds, fromMillis, toMillis, batchSize), XmltvHandler)` (batches; throws `XmltvParseException` — caller stages and discards), `XtreamEpgDecoder.decode(List<XtreamEpgListing>, ZoneId)` (parses start/end strings in server zone; ignores *_timestamp; base64), `EpgChannelMatcher.match(entries, xmltvChannels)` → match rate.
 - `:core:consolidation`: `TitleTokenizer.tokenize(name, TokenizeMode)`, `QualityTier`, `Version`, `DeviceCapabilities(maxVideoHeight, supportsHdr, supportsHevc)`, `VersionPreferences(languages=["en"], device, manualPickId)`, `VersionComparator`, `LiveEntry(id, playlistId, name, tvgId, providerOrder)`, `AlternativeFinder(entries).alternativesFor(entry, prefs, limit=5)`, `VodItem(id, playlistId, kind, name, tmdb, categoryName, categoryLanguage, providerOrder)`, `TitleGrouper.group(items, overrides)` → `VodTitle(key, ..., versions)` with `rankedVersions/defaultVersion(prefs)`; `SplitOverride`/`MergeOverride`. Language codes are lower-case provider codes (`en`, `in-tl`).

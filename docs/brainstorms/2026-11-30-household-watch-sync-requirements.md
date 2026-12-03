@@ -35,7 +35,7 @@ Google Drive cannot be written without a signed-in Google account, even for a fi
 **Sync behaviour**
 
 - R10. A TV picks up other TVs' changes when the app opens, when it returns to the foreground, and periodically while open. Near-real-time is not required.
-- R11. A TV that is offline or cannot reach the relay keeps working locally and sends its changes when it reconnects. Playback and browsing never wait on sync.
+- R11. A TV that is offline or cannot reach Google Drive keeps working locally and sends its changes when it reconnects. Playback and browsing never wait on sync.
 - R12. When two TVs change the same item, the most recent change wins. Removing a favourite or clearing watched status also propagates and is not undone by an older copy.
 - R13. Sync status is visible in Settings (last successful sync, or the latest error), and the user can trigger a sync manually.
 
