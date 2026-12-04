@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performKeyInput
@@ -39,12 +40,15 @@ class SeriesScreenTest {
     private var chosenVersion: String? = null
     private var chosenLanguage: String? = null
     private var played: EpisodeKey? = null
+    private var toggled: EpisodeKey? = null
+    private var reset: EpisodeKey? = null
+    private var progress: Double? = null
 
     private fun state(season: Int) = SeriesUiState(
         loading = false,
         title = "Series",
         seasons = listOf(SeasonTab(1, null, season == 1), SeasonTab(2, null, season == 2)),
-        episodes = listOf(EpisodeRow(EpisodeKey(season, 1), "First", null, null, 3600, listOf(hd), "hd", null, false)),
+        episodes = listOf(EpisodeRow(EpisodeKey(season, 1), "First", null, null, 3600, listOf(hd), "hd", progress, false)),
         versions = listOf(hd),
         languageChips = listOf(FilterChipModel("en", false), FilterChipModel("fr", false)),
     )
@@ -62,6 +66,8 @@ class SeriesScreenTest {
                     onSeason = { selectedSeason = it; current = state(it) },
                     onRetry = {},
                     onEpisode = { played = it },
+                    onToggleWatched = { toggled = it },
+                    onResetProgress = { reset = it },
                 )
             }
         }
@@ -103,5 +109,41 @@ class SeriesScreenTest {
         control("Versions & filters").assertIsFocused()
         click("Season 2")
         assertThat(selectedSeason).isEqualTo(2)
+    }
+
+    @Test
+    fun `menu on an episode offers mark as watched`() {
+        show()
+        val episode = control("Episode 1  ·  First")
+        episode.performSemanticsAction(SemanticsActions.RequestFocus)
+        episode.performKeyInput { pressKey(Key.Menu) }
+        compose.waitForIdle()
+        control("Mark as watched").assertIsFocused()
+        click("Mark as watched")
+        assertThat(toggled).isEqualTo(EpisodeKey(1, 1))
+        assertThat(played).isNull()
+    }
+
+    @Test
+    fun `menu on a started episode offers reset progress`() {
+        progress = 0.01
+        show()
+        val episode = control("Episode 1  ·  First")
+        episode.performSemanticsAction(SemanticsActions.RequestFocus)
+        episode.performKeyInput { pressKey(Key.Menu) }
+        compose.waitForIdle()
+        click("Reset progress")
+        assertThat(reset).isEqualTo(EpisodeKey(1, 1))
+        assertThat(toggled).isNull()
+    }
+
+    @Test
+    fun `menu on an unstarted episode has no reset`() {
+        show()
+        val episode = control("Episode 1  ·  First")
+        episode.performSemanticsAction(SemanticsActions.RequestFocus)
+        episode.performKeyInput { pressKey(Key.Menu) }
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("Reset progress"), useUnmergedTree = true).assertCountEquals(0)
     }
 }

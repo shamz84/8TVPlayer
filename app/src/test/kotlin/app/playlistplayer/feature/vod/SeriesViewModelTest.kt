@@ -185,4 +185,23 @@ class SeriesViewModelTest {
         advanceUntilIdle()
         assertThat(favourites.current.value).isEmpty()
     }
+
+    @Test
+    fun `toggling watched marks an episode watched and then unwatched`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        val key = EpisodeKey(1, 2)
+        assertThat(vm.state.value.episodes.single { it.key == key }.watched).isFalse()
+
+        vm.toggleWatched(key)
+        advanceUntilIdle()
+        assertThat(vm.state.value.episodes.single { it.key == key }.watched).isTrue()
+        assertThat(vm.state.value.episodes.filter { it.watched }.map { it.key }).containsExactly(key)
+        // A watched episode plays from the start.
+        assertThat(vm.playbackRequest(key)!!.startPositionMs).isEqualTo(0L)
+
+        vm.toggleWatched(key)
+        advanceUntilIdle()
+        assertThat(vm.state.value.episodes.single { it.key == key }.watched).isFalse()
+    }
 }

@@ -205,6 +205,8 @@ fun MobileVodPlayerScreen(
         skipSpans?.let { provider ->
             val spans = provider.spans(current)
             if (spans.isNotEmpty()) dispatch(OverlayEvent.Markers(spans))
+            // Playing into the credits counts as watched.
+            spans.firstOrNull { it.kind == SkipKind.CREDITS }?.let { tracker.creditsStartMs = it.startMs }
         }
     }
 

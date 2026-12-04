@@ -262,6 +262,40 @@ class SeriesViewModel(
         return playbackRequest(next, versionId = null, resume = false)
     }
 
+    /**
+     * Marks [key] watched, or unwatched when it already is (TV: Menu on an episode). Unwatched
+     * removes the saved position, so the episode starts from the beginning.
+     */
+    fun toggleWatched(key: EpisodeKey) {
+        val t = title ?: return
+        val chosen = versionFor(key) ?: return
+        viewModelScope.launch {
+            val progressKey = ProgressKey(t.key, key.season, key.episode)
+            if (progress.isWatched(progressKey)) {
+                progress.clear(progressKey)
+            } else {
+                progress.markWatched(
+                    key = progressKey,
+                    playlistId = playlistId,
+                    kind = VodKind.SERIES,
+                    label = episodeLabel(t, key, chosen),
+                    versionId = chosen.series.item.id,
+                    durationMs = (chosen.episode.durationSecs ?: 0L) * 1000,
+                )
+            }
+            publishEpisodes()
+        }
+    }
+
+    /** Forgets an episode's saved position (started by mistake): it starts from the beginning. */
+    fun resetProgress(key: EpisodeKey) {
+        val t = title ?: return
+        viewModelScope.launch {
+            progress.clear(ProgressKey(t.key, key.season, key.episode))
+            publishEpisodes()
+        }
+    }
+
     /** Re-reads progress after the player closes. */
     fun refreshProgress() {
         viewModelScope.launch { publishEpisodes() }
@@ -356,7 +390,7 @@ class SeriesViewModel(
                 versions = rankedAvailable.toRows(defaultId = chosen.series.item.id, selectedId = chosen.series.item.id),
                 selectedVersionId = chosen.series.item.id,
                 progressFraction = p?.fraction,
-                watched = p?.let { PlaybackProgressRepository.isWatched(it.positionMs, it.durationMs) } ?: false,
+                watched = p?.isWatched ?: false,
             )
         }
         mutableState.update {

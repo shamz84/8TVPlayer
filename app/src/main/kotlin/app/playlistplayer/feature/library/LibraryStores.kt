@@ -87,7 +87,7 @@ class RoomPlaybackProgressStore(private val store: UserDataStore) : PlaybackProg
             positionMs = progress.positionMs,
             durationMs = progress.durationMs,
             updatedAt = progress.updatedAt,
-            watched = PlaybackProgressRepository.isWatched(progress.positionMs, progress.durationMs),
+            watched = progress.isWatched,
         ),
     )
 
@@ -97,7 +97,7 @@ class RoomPlaybackProgressStore(private val store: UserDataStore) : PlaybackProg
 
     private fun PlaybackProgressEntity.toModel(): PlaybackProgress? {
         val vodKind = runCatching { VodKind.valueOf(kind) }.getOrNull() ?: return null
-        return PlaybackProgress(ProgressKey(titleKey, season, episode), playlistId, vodKind, label, versionId, positionMs, durationMs, updatedAt)
+        return PlaybackProgress(ProgressKey(titleKey, season, episode), playlistId, vodKind, label, versionId, positionMs, durationMs, updatedAt, markedWatched = watched)
     }
 }
 

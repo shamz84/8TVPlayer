@@ -728,6 +728,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
         liveBrowse = liveBrowseSource,
         visibility = visibility,
         changes = homeChanges(),
+        resetProgress = { titleKey -> playbackProgressRepository.resetUnfinished(titleKey) },
     )
 
     fun searchViewModel(): SearchViewModel = SearchViewModel(searchRepository, visibilityChanges())

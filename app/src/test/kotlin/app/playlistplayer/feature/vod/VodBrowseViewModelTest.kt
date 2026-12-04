@@ -260,4 +260,19 @@ class VodBrowseViewModelTest {
         assertThat(s.sections[1].failed).isTrue()
         assertThat(s.isEmpty).isFalse()
     }
+
+    @Test
+    fun `a show started by mistake can be removed from continue watching`() = runTest(main.dispatcher) {
+        source.seriesCategory(1, "70", "EN Series")
+            .series(1, 202, "EN - Lost (2004)", "70", tmdb = "4607", lastModified = 30)
+        val lost = titleKey(1, VodKind.SERIES, "202")
+        now = 1; progress.save(ProgressKey(lost, 1, 1), 1, VodKind.SERIES, "S1 E1", "202", 0, 100)
+
+        val vm = vm(kind = VodKind.SERIES)
+        assertThat(loaded(vm).sections[0].continueWatching.map { it.card.title }).containsExactly("Lost")
+
+        vm.removeFromContinue(1, lost)
+        assertThat(loaded(vm).sections[0].continueWatching).isEmpty()
+        assertThat(progress.get(ProgressKey(lost, 1, 1))).isNull()
+    }
 }

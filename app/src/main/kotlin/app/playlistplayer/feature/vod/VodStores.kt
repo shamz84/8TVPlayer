@@ -61,8 +61,13 @@ data class PlaybackProgress(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
+    /** Marked watched (by hand, or by playing into the credits) whatever the position. */
+    val markedWatched: Boolean = false,
 ) {
     val fraction: Double get() = if (durationMs > 0) positionMs.toDouble() / durationMs else 0.0
+
+    /** Marked watched, or played to [PlaybackProgressRepository.WATCHED_FRACTION]. */
+    val isWatched: Boolean get() = markedWatched || PlaybackProgressRepository.isWatched(positionMs, durationMs)
 }
 
 /** Persistence of [PlaybackProgress] (a later unit adds the Room table). */

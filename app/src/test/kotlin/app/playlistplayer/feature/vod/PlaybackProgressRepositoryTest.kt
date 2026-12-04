@@ -83,4 +83,70 @@ class PlaybackProgressRepositoryTest {
         save(movie, 1_000, duration = 0)
         assertThat(store.get(movie)).isNull()
     }
+
+    @Test
+    fun `marking watched keeps it watched with no resume, and clearing unmarks it`() = runTest {
+        save(movie, 30_000)
+        repo.markWatched(movie, 1, VodKind.MOVIE, "Title", "movie:1", durationMs = 0)
+        assertThat(repo.isWatched(movie)).isTrue()
+        assertThat(repo.resumePosition(movie)).isNull()
+        // The known length is kept; the position moves to the end.
+        assertThat(store.get(movie)!!.durationMs).isEqualTo(100_000)
+        assertThat(store.get(movie)!!.positionMs).isEqualTo(100_000)
+        assertThat(repo.continueWatching()).isEmpty()
+
+        repo.clear(movie)
+        assertThat(repo.isWatched(movie)).isFalse()
+    }
+
+    @Test
+    fun `marking an unplayed item watched works without a length`() = runTest {
+        repo.markWatched(movie, 1, VodKind.MOVIE, "Title", "movie:1", durationMs = 0)
+        assertThat(repo.isWatched(movie)).isTrue()
+    }
+
+    @Test
+    fun `playing into the credits marks watched before 90 percent and seeking back keeps it`() = runTest {
+        val tracker = repo.tracker(movie, 1, VodKind.MOVIE, "Title", "movie:1")
+        tracker.creditsStartMs = 80_000
+        tracker.onStop(79_000, 100_000)
+        assertThat(repo.isWatched(movie)).isFalse()
+        tracker.onStop(81_000, 100_000)
+        assertThat(repo.isWatched(movie)).isTrue()
+        assertThat(repo.resumePosition(movie)).isNull()
+        tracker.onStop(60_000, 100_000)
+        assertThat(repo.isWatched(movie)).isTrue()
+    }
+
+    @Test
+    fun `a credits marker in the first half is ignored`() = runTest {
+        val tracker = repo.tracker(movie, 1, VodKind.MOVIE, "Title", "movie:1")
+        tracker.creditsStartMs = 40_000
+        tracker.onStop(45_000, 100_000)
+        assertThat(repo.isWatched(movie)).isFalse()
+    }
+
+    @Test
+    fun `without a credits marker 90 percent still marks watched`() = runTest {
+        val tracker = repo.tracker(movie, 1, VodKind.MOVIE, "Title", "movie:1")
+        tracker.onStop(90_000, 100_000)
+        assertThat(repo.isWatched(movie)).isTrue()
+    }
+
+    @Test
+    fun `reset removes a title's unfinished entries and keeps watched ones`() = runTest {
+        val show = "1|series|tmdb:9"
+        save(ProgressKey(show, 1, 1), 99_000)
+        save(ProgressKey(show, 1, 2), 500)
+        save(ProgressKey(show, 1, 3), 40_000)
+        save(movie, 40_000)
+
+        repo.resetUnfinished(show)
+
+        assertThat(repo.isWatched(ProgressKey(show, 1, 1))).isTrue()
+        assertThat(repo.get(ProgressKey(show, 1, 2))).isNull()
+        assertThat(repo.get(ProgressKey(show, 1, 3))).isNull()
+        // Other titles are untouched.
+        assertThat(repo.resumePosition(movie)).isEqualTo(40_000)
+    }
 }

@@ -1,5 +1,11 @@
 package app.playlistplayer.ui.tv.home
 
+import app.playlistplayer.ui.tv.components.onMenuKey
+import app.playlistplayer.ui.tv.components.TvMenuAction
+import app.playlistplayer.ui.tv.components.TvActionMenu
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -77,7 +83,9 @@ fun HomeScreen(
                     )
                 }
             }
-            items(state.rows, key = { it.rowKey() }) { row -> HomeRowView(row, onResume, onPlayChannel, onOpenTitle, onOpenGroup) }
+            items(state.rows, key = { it.rowKey() }) { row ->
+                HomeRowView(row, onResume, onPlayChannel, onOpenTitle, onOpenGroup, onRemoveContinue = viewModel::removeFromContinue)
+            }
         }
     }
 }
@@ -97,6 +105,7 @@ private fun HomeRowView(
     onPlayChannel: (SavedChannel) -> Unit,
     onOpenTitle: (SavedTitle) -> Unit,
     onOpenGroup: (GroupItem) -> Unit,
+    onRemoveContinue: (ContinueItem) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
         when (row) {
@@ -105,7 +114,16 @@ private fun HomeRowView(
                 TvCardRow {
                     items(row.items, key = { "${it.progress.key}" }) { item ->
                         val percent = (item.fraction * 100).toInt()
+                        var menu by remember { mutableStateOf(false) }
+                        if (menu) {
+                            TvActionMenu(
+                                title = item.title.title,
+                                actions = listOf(TvMenuAction(stringResource(R.string.vod_remove_from_continue)) { onRemoveContinue(item) }),
+                                onDismiss = { menu = false },
+                            )
+                        }
                         TvPosterCard(
+                            modifier = Modifier.onMenuKey { menu = true },
                             title = item.title.title,
                             subtitle = item.progress.label.takeIf { it != item.title.title },
                             posterUrl = item.title.posterUrl,

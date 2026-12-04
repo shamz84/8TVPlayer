@@ -1,5 +1,11 @@
 package app.playlistplayer.ui.tv.vod
 
+import app.playlistplayer.ui.tv.components.onMenuKey
+import app.playlistplayer.ui.tv.components.TvMenuAction
+import app.playlistplayer.ui.tv.components.TvActionMenu
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,7 +117,24 @@ private fun LazyListScope.section(section: PlaylistSection, viewModel: VodBrowse
                         RowHeader(stringResource(R.string.vod_continue_watching))
                         LazyRow(contentPadding = PaddingValues(horizontal = SIDE_PADDING), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                             items(section.continueWatching, key = { it.card.titleKey }) { c ->
-                                TitleCardView(c.card, subtitle = continueLabel(c), progress = c.fraction, onClick = { onOpen(c.card) })
+                                var menu by remember { mutableStateOf(false) }
+                                TitleCardView(
+                                    c.card,
+                                    subtitle = continueLabel(c),
+                                    progress = c.fraction,
+                                    onClick = { onOpen(c.card) },
+                                    // An "up next" card is the episode after a finished one: nothing to reset.
+                                    modifier = if (c.upNext) Modifier else Modifier.onMenuKey { menu = true },
+                                )
+                                if (menu) {
+                                    TvActionMenu(
+                                        title = c.card.title,
+                                        actions = listOf(
+                                            TvMenuAction(stringResource(R.string.vod_remove_from_continue)) { viewModel.removeFromContinue(id, c.card.titleKey) },
+                                        ),
+                                        onDismiss = { menu = false },
+                                    )
+                                }
                             }
                         }
                     }
@@ -155,8 +178,8 @@ private fun CardRow(cards: List<VodCard>, onOpen: (VodCard) -> Unit) {
 }
 
 @Composable
-private fun TitleCardView(card: VodCard, onClick: () -> Unit, subtitle: String? = null, progress: Float? = null) {
-    Card(onClick = onClick, modifier = Modifier.width(CARD_WIDTH)) {
+private fun TitleCardView(card: VodCard, onClick: () -> Unit, subtitle: String? = null, progress: Float? = null, modifier: Modifier = Modifier) {
+    Card(onClick = onClick, modifier = modifier.width(CARD_WIDTH)) {
         Column {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Color(0xFF202020))) {
                 if (card.posterUrl != null) {

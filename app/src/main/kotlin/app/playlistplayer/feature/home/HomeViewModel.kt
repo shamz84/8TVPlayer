@@ -1,5 +1,6 @@
 package app.playlistplayer.feature.home
 
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.playlistplayer.core.consolidation.VodKind
@@ -73,6 +74,7 @@ class HomeViewModel(
     private val visibility: () -> ContentVisibility = { ContentVisibility.ALL_VISIBLE },
     changes: Flow<Unit> = flowOf(Unit),
     private val rowLimit: Int = DEFAULT_ROW_LIMIT,
+    private val resetProgress: suspend (titleKey: String) -> Unit = {},
 ) : ViewModel() {
     private val refreshes = MutableStateFlow(0)
 
@@ -108,6 +110,14 @@ class HomeViewModel(
     /** Reloads Continue watching (e.g. when Home becomes visible again after playback). */
     fun refresh() {
         refreshes.value++
+    }
+
+    /** Removes a title started by mistake from Continue watching (its unfinished progress). */
+    fun removeFromContinue(item: ContinueItem) {
+        viewModelScope.launch {
+            resetProgress(item.progress.key.titleKey)
+            refresh()
+        }
     }
 
     private suspend fun loadContinueWatching(): List<ContinueItem> = try {

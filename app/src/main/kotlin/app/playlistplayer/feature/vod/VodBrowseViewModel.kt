@@ -120,6 +120,15 @@ class VodBrowseViewModel(
         loaded.forEach { (playlistId, l) -> launchContinue(playlistId, l.hidden) }
     }
 
+    /** Removes a title started by mistake from Continue watching (its unfinished progress). */
+    fun removeFromContinue(playlistId: Long, titleKey: String) {
+        val repo = progress ?: return
+        viewModelScope.launch {
+            repo.resetUnfinished(titleKey)
+            loaded[playlistId]?.let { launchContinue(playlistId, it.hidden) }
+        }
+    }
+
     /** Shows the next page of a section's full list. */
     fun loadMore(playlistId: Long) {
         val l = loaded[playlistId] ?: return
@@ -242,7 +251,7 @@ class VodBrowseViewModel(
         val recent = candidates.filter { it.key.titleKey in byKey }
         return when (kind) {
             VodKind.MOVIE -> recent
-                .filter { PlaybackProgressRepository.isResumable(it.positionMs, it.durationMs) && !PlaybackProgressRepository.isWatched(it.positionMs, it.durationMs) }
+                .filter { PlaybackProgressRepository.isResumable(it.positionMs, it.durationMs) && !it.isWatched }
                 .distinctBy { it.key.titleKey }
                 .take(rowLimit)
                 .map { ContinueCard(byKey.getValue(it.key.titleKey), fraction = it.fraction.toFloat().coerceIn(0f, 1f)) }
@@ -253,7 +262,7 @@ class VodBrowseViewModel(
                 for (p in latest) {
                     if (out.size >= rowLimit) break
                     val card = byKey.getValue(p.key.titleKey)
-                    if (!PlaybackProgressRepository.isWatched(p.positionMs, p.durationMs)) {
+                    if (!p.isWatched) {
                         val fraction = p.fraction.toFloat().coerceIn(0f, 1f).takeIf { PlaybackProgressRepository.isResumable(p.positionMs, p.durationMs) }
                         out += ContinueCard(card, p.key.season, p.key.episode, fraction)
                         continue

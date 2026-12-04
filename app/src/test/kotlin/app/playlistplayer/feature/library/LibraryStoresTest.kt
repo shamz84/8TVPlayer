@@ -99,4 +99,14 @@ class LibraryStoresTest {
         store.setFavourite(movie, false)
         assertThat(RoomFavouritesStore(env.userData).observe().first()).containsExactly(channel)
     }
+
+    @Test
+    fun aMarkedWatchedEpisodeSurvivesTheRoomStore() = runBlocking<Unit> {
+        val repository = PlaybackProgressRepository(RoomPlaybackProgressStore(env.userData)) { 1L }
+        val episode = ProgressKey("$id|series|m", season = 1, episode = 3)
+        repository.markWatched(episode, id, VodKind.SERIES, "S1 E3", "e3", durationMs = 0)
+        val reopened = PlaybackProgressRepository(RoomPlaybackProgressStore(env.userData))
+        assertThat(reopened.isWatched(episode)).isTrue()
+        assertThat(env.userData.progress("$id|series|m", 1, 3)!!.watched).isTrue()
+    }
 }

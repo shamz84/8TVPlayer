@@ -6,7 +6,9 @@ import app.playlistplayer.core.consolidation.VodKind
  * Playback progress rules (R19):
  * - saved every [SAVE_INTERVAL_MS] while playing and always on stop ([ProgressTracker]);
  * - resume is offered when [RESUME_MIN_FRACTION] < progress < [RESUME_MAX_FRACTION];
- * - an item counts as watched at [WATCHED_FRACTION] or more;
+ * - an item counts as watched at [WATCHED_FRACTION] or more, once played into its credits
+ *   ([ProgressTracker.creditsStartMs]), or when marked by hand ([markWatched]); a watched item
+ *   offers no resume;
  * - continue watching lists resumable, unwatched items, one per title, newest first.
  */
 class PlaybackProgressRepository(
@@ -17,10 +19,18 @@ class PlaybackProgressRepository(
 
     /** Position to offer "Resume" at, or null when resume is not offered. */
     suspend fun resumePosition(key: ProgressKey): Long? =
-        store.get(key)?.takeIf { isResumable(it.positionMs, it.durationMs) }?.positionMs
+        store.get(key)?.takeIf { !it.isWatched && isResumable(it.positionMs, it.durationMs) }?.positionMs
 
-    suspend fun isWatched(key: ProgressKey): Boolean =
-        store.get(key)?.let { isWatched(it.positionMs, it.durationMs) } ?: false
+    suspend fun isWatched(key: ProgressKey): Boolean = store.get(key)?.isWatched ?: false
+
+    /**
+     * Marks [key] watched without playing it. [durationMs] is the item's length when known; the
+     * saved position is its end.
+     */
+    suspend fun markWatched(key: ProgressKey, playlistId: Long, kind: VodKind, label: String, versionId: String, durationMs: Long) {
+        val known = durationMs.takeIf { it > 0 } ?: store.get(key)?.durationMs?.takeIf { it > 0 } ?: MARKED_DURATION_MS
+        store.put(PlaybackProgress(key, playlistId, kind, label, versionId, known, known, clock(), markedWatched = true))
+    }
 
     suspend fun save(
         key: ProgressKey,
@@ -30,6 +40,7 @@ class PlaybackProgressRepository(
         versionId: String,
         positionMs: Long,
         durationMs: Long,
+        markedWatched: Boolean = false,
     ) {
         if (durationMs <= 0 || positionMs < 0) return
         store.put(
@@ -42,16 +53,27 @@ class PlaybackProgressRepository(
                 positionMs = positionMs.coerceAtMost(durationMs),
                 durationMs = durationMs,
                 updatedAt = clock(),
+                markedWatched = markedWatched,
             ),
         )
     }
 
     suspend fun clear(key: ProgressKey) = store.remove(key)
 
+    /**
+     * Removes every unfinished (not watched) entry of [titleKey]: a title started by mistake
+     * leaves Continue watching. Watched episodes are kept.
+     */
+    suspend fun resetUnfinished(titleKey: String) {
+        store.recent(RESET_SCAN)
+            .filter { it.key.titleKey == titleKey && !it.isWatched }
+            .forEach { store.remove(it.key) }
+    }
+
     /** Resumable, unwatched items, the latest per title, most recent first. */
     suspend fun continueWatching(limit: Int = 20): List<PlaybackProgress> =
         store.recent(limit * 4 + 20)
-            .filter { isResumable(it.positionMs, it.durationMs) && !isWatched(it.positionMs, it.durationMs) }
+            .filter { isResumable(it.positionMs, it.durationMs) && !it.isWatched }
             .distinctBy { it.key.titleKey }
             .take(limit)
 
@@ -67,6 +89,15 @@ class PlaybackProgressRepository(
         const val RESUME_MIN_FRACTION: Double = 0.05
         const val RESUME_MAX_FRACTION: Double = 0.95
         const val WATCHED_FRACTION: Double = 0.90
+
+        /** Stand-in length for an item marked watched before its length is known. */
+        const val MARKED_DURATION_MS: Long = 1_000
+
+        /** Entries scanned by [resetUnfinished] (all of a household's history in practice). */
+        const val RESET_SCAN: Int = 100_000
+
+        /** A credits marker earlier than this share of the item is ignored (a bad marker). */
+        const val MIN_CREDITS_FRACTION: Double = 0.5
 
         fun fraction(positionMs: Long, durationMs: Long): Double =
             if (durationMs > 0) positionMs.toDouble() / durationMs else 0.0
@@ -97,6 +128,15 @@ class ProgressTracker internal constructor(
 ) {
     private var lastSavedAt: Long? = null
 
+    /**
+     * Where the credits start (from the skip markers), or null when unknown. Reaching it marks the
+     * item watched even before [PlaybackProgressRepository.WATCHED_FRACTION].
+     */
+    var creditsStartMs: Long? = null
+
+    /** Reached the credits in this session: seeking back keeps the item watched. */
+    private var reachedCredits = false
+
     /** Returns true when this call saved. */
     suspend fun onPosition(positionMs: Long, durationMs: Long): Boolean {
         val now = clock()
@@ -115,6 +155,12 @@ class ProgressTracker internal constructor(
 
     private suspend fun save(positionMs: Long, durationMs: Long, now: Long) {
         lastSavedAt = now
-        repository.save(key, playlistId, kind, label, versionId, positionMs, durationMs)
+        if (inCredits(positionMs, durationMs)) reachedCredits = true
+        repository.save(key, playlistId, kind, label, versionId, positionMs, durationMs, markedWatched = reachedCredits)
+    }
+
+    private fun inCredits(positionMs: Long, durationMs: Long): Boolean {
+        val start = creditsStartMs ?: return false
+        return durationMs > 0 && start >= durationMs * PlaybackProgressRepository.MIN_CREDITS_FRACTION && positionMs >= start
     }
 }

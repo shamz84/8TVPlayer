@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.ViewConfiguration
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -220,7 +222,11 @@ private fun Grid(
         if (requested) withFrameNanos { }
         val f = focusState.value ?: return@LaunchedEffect
         val index = latest.rows.indexOfFirst { it.channel.ordinal == f.channelOrdinal }
-        if (index >= 0) listState.scrollToItem(index)
+        // Only scroll when the row is off screen: scrollToItem puts it at the top, then the TV
+        // focus pivot pulls it back to its usual place, so a visible row jumped up and back down
+        // on every page left/right.
+        val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size <= listState.layoutInfo.viewportEndOffset }
+        if (index >= 0 && !visible) listState.scrollToItem(index)
         if (auto || requested) {
             if (requested) withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
@@ -328,6 +334,17 @@ private fun GuideRow(
     // Only this row's share of the focus: other rows do not recompose when focus moves.
     val rowFocus by remember(ordinal) { derivedStateOf { focusState.value?.takeIf { it.channelOrdinal == ordinal } } }
     val focus = rowFocus
+    val showPlaceholder = row.noGuideData || !row.loaded
+    // When the row's programmes arrive while its placeholder has focus, removing the placeholder
+    // would drop focus out of the list: Compose moved it to the top row and the guide jumped. The
+    // focused placeholder is kept (invisible) until focus has moved onto the loaded programme.
+    var placeholderFocused by remember(ordinal) { mutableStateOf(false) }
+    val holdingFocus = placeholderFocused && !showPlaceholder
+    LaunchedEffect(holdingFocus) {
+        if (!holdingFocus) return@LaunchedEffect
+        withFrameNanos { }
+        if (runCatching { focusRequester.requestFocus() }.isFailure) placeholderFocused = false
+    }
     Row(
         horizontalArrangement = Arrangement.spacedBy(TvDensity.GuideRowGap),
         modifier = Modifier.height(TvDensity.GuideRowHeight).semantics { contentDescription = "${row.number} ${row.channel.name}" },
@@ -354,7 +371,7 @@ private fun GuideRow(
             onClick = { viewModel.selectChannel(ordinal) },
         )
         Box(modifier = Modifier.width(geometry.timelineWidth).fillMaxHeight().debugTint(TvDebugColors.Timeline)) {
-            if (row.noGuideData || !row.loaded) {
+            if (showPlaceholder || holdingFocus) {
                 GuideCell(
                     title = stringResource(if (row.loaded) R.string.epg_no_guide_data else R.string.livetv_row_loading),
                     subtitle = null,
@@ -362,13 +379,18 @@ private fun GuideRow(
                     catchup = false,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (focus != null) Modifier.focusRequester(focusRequester) else Modifier)
-                        .onFocusChanged { if (it.isFocused) viewModel.onFocus(ordinal, null) }
+                        .then(if (holdingFocus) Modifier.alpha(0f) else Modifier)
+                        .then(if (focus != null && showPlaceholder) Modifier.focusRequester(focusRequester) else Modifier)
+                        .onFocusChanged {
+                            placeholderFocused = it.isFocused
+                            if (it.isFocused) viewModel.onFocus(ordinal, null)
+                        }
                         .pagingKeys(atStart = true, atEnd = true, geometry = geometry, viewModel = viewModel, onMenu = onOpenGroups),
                     onClick = { viewModel.selectChannel(ordinal) },
                     onLongClick = null,
                 )
-            } else {
+            }
+            if (!showPlaceholder) {
                 row.cells.forEach { cell ->
                     ProgrammeCell(
                         cell = cell,
