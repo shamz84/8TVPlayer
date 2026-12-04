@@ -1,6 +1,6 @@
 # 8TV Player: Android handoff
 
-Updated: 2026-12-03
+Updated: 2026-12-04
 
 ## Where things are
 
@@ -54,6 +54,13 @@ Updated: 2026-12-03
 - **Release 0.2.0 / code 11 (2026-11-30), rebuilt from this repo:** built from 8TVPlayer commit `1863a60` (app code identical to playlistCleaner `2ba5153`) plus `local.properties` holding the Google OAuth client. Output `app/build/outputs/apk/release/app-release.apk`, APK SHA-256 `9E7A695FF2ACEE9970F66A2CC43658C119E8EEF4693803E546A725FC5B43B415`, signing certificate as below. The earlier playlistCleaner build of the same code was SHA-256 `C304…F18F`. Installed in place (as `8player.apk`, same hash) on `.96`, `.90` and `.226` on 2026-12-02; each reports versionCode 11 / 0.2.0. Watch sync sign-in not yet tried on a device.
   - First build details: Signed with the 8TV release key (same certificate SHA-256 `75761656…3ffa`), zipaligned, 8.5 MB, APK SHA-256 `C3046605513B2E7E442613CFE7A1DC4B3D242116FA6F2F95AB6EBC575182F18F`. Not yet installed; full release lint not run.
 - **Release 0.2.1 / code 12 (2026-12-02):** the watch sync sign-in fix below, built from the working tree committed as `2ec32fb`, plus `local.properties`. Same release key and certificate. APK SHA-256 `3FEA364A3A7C123F540684F269A081E2846B9E0C59219081369E3AD48897268F`. Installed in place on `.226` and `.96` (each reports versionCode 12 / 0.2.1); `.90` is still on 0.2.0. Watch sync sign-in on a device not yet confirmed.
+- **Release 0.2.2 / code 13 (2026-12-04):** built from the working tree committed as `eedc547`, plus `local.properties`. Same release key and certificate. APK SHA-256 `265BC7526C8F39EE476A5822FCB71B3B2FC5F9AD650EE3C41D51D3442EC38CD5`. Installed in place on `.226`, `.96`, `.90` (AFTKA) and `.169` (AFTMM); each reports versionCode 13 / 0.2.2. Contents:
+  - **Mark watched (TV):** Menu on an episode on the series screen opens a menu: Mark as watched / Mark as unwatched, plus Reset progress for a started, unfinished episode. Shared component `ui/tv/components/TvActionMenu.kt` (`TvActionMenu`, `Modifier.onMenuKey`).
+  - **Auto-watched:** an item counts as watched at 90%, once playback reaches TheIntroDB's credits marker (`ProgressTracker.creditsStartMs`; a marker in the first half is ignored; seeking back keeps it watched), or when marked by hand. `PlaybackProgress.markedWatched` is stored in the existing Room `watched` column and syncs through watch sync.
+  - **Remove from Continue watching (TV):** Menu on a Continue watching card (Home, Movies, TV Shows; not on "Up next" cards) clears that title's unfinished progress (`PlaybackProgressRepository.resetUnfinished`); watched episodes are kept and the removals sync as tombstones. Fixes a show stuck in TV Shows → Continue watching at 0%. A show with watched episodes still gets an "Up next" card for the following episode; hiding a show completely is not implemented.
+  - **Guide paging jump (TV):** paging the time window left/right scrolled the focused row to the top (`scrollToItem`) and the Fire TV focus pivot pulled it back, so the guide jumped up and back. It now scrolls only when the focused row is off screen. Reproduced and confirmed fixed on `.226` over adb. Also, a row whose programmes load while its placeholder has focus keeps focus (`EpgGridFocusTest`).
+  - Not on mobile yet: no long-press equivalent for the Menu actions (mobile does get the credits rule).
+  - Full unit suite passed. Device checks outstanding: Menu actions and credits marking on a Stick.
 - **Watch sync sign-in fix (2026-12-02):** on 0.2.0 every TV showed "Could not sign in": Google's device-code endpoint answers `invalid_scope` for `drive.appdata` (and `drive.appfolder`), although its documentation lists them. Switched to `drive.file` with an app-created "8TV Player" folder (`DriveAppDataClient`), updated the consent screen, privacy page and docs. Verified from the PC that `openid email drive.file` is accepted.
 - **Watch sync Google setup (2026-11-30):** Cloud project `8TV Player` (`tv-player-516322`, owner's personal account) with Drive API enabled, consent screen External with `drive.file`, `openid` and `userinfo.email` (all non-sensitive; `drive.appdata` removed 2026-12-02 because the TV sign-in rejects it), and a "TVs and Limited Input devices" client (id and secret only in `local.properties`). Published **In production** on 2026-11-30 (no verification needed: no logo, non-sensitive scopes), so sign-ins no longer end after 7 days; until basic verification the consent screen shows an "unverified app" warning. Branding: home page `https://shamz84.github.io/8TVPlayer/`, privacy policy `https://shamz84.github.io/8TVPlayer/privacy.html` (from the `gh-pages` branch), authorised domain `shamz84.github.io`. GitHub Pages must be enabled in the repo settings (source: `gh-pages`, `/`).
 - **Known observations:** `.226` (Fire OS 6) displayed a generic release launcher tile; no root cause was confirmed and the user chose not to change it. A screensaver appeared once during catch-up, but the user later reported it seemed okay; its cause remains unconfirmed and no screensaver fix was made.
@@ -108,13 +115,13 @@ Updated: 2026-12-03
 
 ## Next steps
 
-1. Device-test the current APK against the list above.
+1. Device-test the current APK (0.2.2) against the list above, including the 0.2.2 Menu actions and credits marking.
 2. U19: measure on the Fire TV over adb (CPU, frame stats, memory, Perfetto trace of opening Movies) and write `docs/performance.md`. Needs adb access. If Movies/TV Shows are still heavy, the fallback is a cleaned category list.
 3. U14 remainder: time-to-picture and quality comparison with TiviMate on the same stream/device, buffer/startup tuning, Baseline Profiles and release device matrix. First-tune background index warm-up is implemented but not measured; video-quality difference remains undiagnosed. Signed release packaging is complete, not device-accepted.
 4. Older device checks: D-pad focus restoration, PIN pad, 4K HEVC/HDR output, tunneling and frame-rate switching, catch-up landing within ±1 min, rotation on phone.
 5. Candidate skip/picture follow-ups, not yet implemented: visible TheIntroDB credit, Settings toggle for skip prompts, persistent span cache, IntroDB (IMDb) fallback, and controls for changing picture format during live playback. Verify external-service terms/rate limits before adding integrations.
 6. EPG fixes from the 2026-11-25 investigation (see the plan's 2026-11-25 addendum): missing listings causes and guide load speed, not yet implemented. User reported 2026-11-30 that the guide works on 0.1.9 and that 12 h works better; the default is 12 h since 0.2.0.
-7. Watch sync (household): in-app Google sign-in with `drive.file`, in 0.2.1. The Google OAuth client is set up and In production (`docs/watch-sync-setup.md`). Install 0.2.1 on `.90`, then sign in on two TVs with the same Google account and confirm watched/progress/favourites/picks and removals cross over.
+7. Watch sync (household): in-app Google sign-in with `drive.file`, since 0.2.1. The Google OAuth client is set up and In production (`docs/watch-sync-setup.md`). Sign in on two TVs with the same Google account and confirm watched/progress/favourites/picks and removals cross over.
 8. Work is committed straight to `main` in this repo; use feature branches and PRs for larger changes.
 
 ## Known issues

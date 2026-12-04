@@ -1093,6 +1093,14 @@ This addendum records work requested after the original units. **Implemented** m
 - **Repo move:** the app now lives in `shamz84/8TVPlayer` with its full history, committed as Shamir Parmar. playlistCleaner keeps the pipeline, the operator guide `docs/ANDROID_PLAYER_SETUP.md` (now linking here) and the Python dependency floors. Its `android/` folder and local branches were removed.
 - **Remaining:** install 0.2.1 on `.90`; sign in on two TVs with the same Google account and confirm that watched status, progress, favourites, picks and removals cross over (R1–R15 acceptance).
 
+## Session addendum — watched marking, Continue watching reset and guide paging (2026-12-04)
+
+- **Release 0.2.2 / code 13:** committed as `eedc547`, installed on `.226`, `.96`, `.90` (AFTKA) and `.169` (AFTMM); each reports versionCode 13 / 0.2.2.
+- **Watched:** 90%, reaching the credits marker, or marked by hand (TV: Menu on an episode). Unwatching or Reset progress clears the saved position. Stored in the existing `watched` column; syncs.
+- **Continue watching:** Menu on a card removes a title started by mistake by clearing its unfinished progress; watched episodes are kept. "Up next" cards have no Menu action.
+- **Guide:** paging the time window no longer jumps the focused row to the top and back (verified on `.226`); a row loading under focus keeps it.
+- **Remaining:** mobile equivalents of the Menu actions; device checks of the Menu actions and credits marking; watch sync acceptance (R1–R15) still outstanding.
+
 ---
 
 ## System-Wide Impact
