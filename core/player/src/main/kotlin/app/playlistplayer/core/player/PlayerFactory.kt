@@ -45,7 +45,8 @@ data class PlayerSettings(
  * Builds the app's single long-lived [ExoPlayer] (create once per process, release when the app is
  * backgrounded). Configuration:
  * - OkHttp data source: follows redirects including cross-host (the provider 302s every stream to
- *   a tokenised path on another host), short connect timeout, small connection pool. Media
+ *   a tokenised path on another host; [RangeRedirectCache] skips that hop for seek reads), short
+ *   connect timeout, small connection pool. Media
  *   requests send `Accept-Encoding: identity` (the Media3 OkHttp data source does this unless gzip
  *   is explicitly allowed), so OkHttp's transparent gzip never applies to media.
  * - [DefaultRenderersFactory] with decoder fallback; [DefaultTrackSelector] with the tunneling flag.
@@ -71,6 +72,7 @@ class PlayerFactory(
             .followRedirects(true)
             .followSslRedirects(true)
             .connectionPool(ConnectionPool(2, 30, TimeUnit.SECONDS))
+            .addInterceptor(RangeRedirectCache())
             .build()
 
         val dataSourceFactory = OkHttpDataSource.Factory(client).setUserAgent(settings.userAgent)

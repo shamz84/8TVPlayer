@@ -29,6 +29,12 @@ data class PlaybackPolicy(
     val startTimeoutMs: Long = 8_000,
     /** Watchdog: no playback progress for this long after the first frame is a stall. */
     val stallThresholdMs: Long = 6_000,
+    /**
+     * Watchdog for on-demand media after a seek, or a prepare that starts mid-file: seeking in a
+     * long TS (catch-up) is a timestamp search of several ranged requests, each redirected by the
+     * provider, so it can take well over [stallThresholdMs] without anything being wrong.
+     */
+    val seekTimeoutMs: Long = 30_000,
     /** First reconnect delay after the first frame. */
     val reconnectBackoffInitialMs: Long = 500,
     /** Reconnect delay cap after the first frame. */

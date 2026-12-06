@@ -100,7 +100,7 @@ class CatchupPlayerViewModel(
                         positionMs = 0,
                     )
                 }
-                driver.play(listOf(p.currentSource()))
+                driver.play(p.sources())
                 showControls()
             }
             CatchupStart.NotEligible -> mutableState.update { it.copy(loading = false, error = CatchupError.NOT_ELIGIBLE) }
@@ -131,7 +131,7 @@ class CatchupPlayerViewModel(
         val command = p.seekTo(timelineMs)
         when (command) {
             is CatchupSeekCommand.NativeSeek -> driver.seekTo(command.playerPositionMs)
-            is CatchupSeekCommand.Reload -> driver.play(listOf(command.source), command.startPositionMs)
+            is CatchupSeekCommand.Reload -> driver.play(command.sources, command.startPositionMs)
         }
         mutableState.update { it.copy(seek = null, positionMs = command.timelinePositionMs, ended = false) }
         showControls()
@@ -187,6 +187,13 @@ class CatchupPlayerViewModel(
     fun stop() = driver.stop()
 
     private fun onPlaybackState(state: PlaybackState) {
+        val p = playback
+        val sourceId = state.source?.id
+        if (p != null && sourceId != null && sourceId != p.currentSource().id) {
+            // Failover to another archive version: seeks and the version label follow it.
+            p.onSourceActive(sourceId)
+            mutableState.update { it.copy(versionLabel = p.channel.name, usesOtherVersion = p.usesOtherVersion) }
+        }
         mutableState.update {
             it.copy(status = PlaybackStatus.from(state), ended = state is PlaybackState.Ended)
         }

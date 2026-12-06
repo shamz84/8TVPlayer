@@ -159,6 +159,7 @@ class FakeSeriesInfoLoader : SeriesInfoLoader {
     override suspend fun load(playlistId: Long, seriesId: Long, forceRefresh: Boolean): DetailResult<SeriesDetails> {
         calls += seriesId
         if (seriesId in failing) return DetailResult.Failed("network", "timeout", retryable = true)
+        cachedIds = cachedIds?.plus(seriesId) // a successful load is cached, like the repository
         return DetailResult.Loaded(details(playlistId, seriesId), fromCache = false)
     }
 

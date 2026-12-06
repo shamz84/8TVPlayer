@@ -49,11 +49,15 @@ sealed interface CatchupSeekCommand {
     /** Seek the current item to [playerPositionMs]. */
     data class NativeSeek(val playerPositionMs: Long, override val timelinePositionMs: Long) : CatchupSeekCommand
 
-    /** Load [source] (a rebuilt URL) and start [startPositionMs] into it. */
+    /**
+     * Load [source] (a rebuilt URL) and start [startPositionMs] into it; [sources] is [source]
+     * followed by the other archive versions, rebuilt for the same position, for failover.
+     */
     data class Reload(
         val source: PlayableSource,
         val startPositionMs: Long,
         override val timelinePositionMs: Long,
+        val sources: List<PlayableSource> = listOf(source),
     ) : CatchupSeekCommand
 }
 
@@ -85,21 +89,31 @@ class CatchupPlaybackController(
             is CatchupDecision.PlayFromStart -> Triple(decision.candidate, decision.usesOtherVersion, false)
             is CatchupDecision.RestartLive -> Triple(decision.candidate, decision.usesOtherVersion, true)
         }
-        val channel = (listOf(request.channel) + request.otherVersions)
-            .first { it.streamId?.toString() == candidate.streamId }
+        val versions = (listOf(request.channel) + request.otherVersions.filter { it.playlistId == request.channel.playlistId })
+            .distinctBy { it.streamId }
+        val channel = versions.first { it.streamId?.toString() == candidate.streamId }
         val account = accounts.streamAccount(channel.playlistId) ?: return CatchupStart.NoAccount
         val prefs = playbackPreferences.current()
         val zone = serverZone(accountStatus.status(channel.playlistId)?.serverTimezone)
-        val session = CatchupSession(
-            account = account,
-            streamId = candidate.streamId,
-            programme = request.window,
-            serverZone = zone,
-            userOffsetHours = prefs.catchupOffsetHours,
-            strategy = CatchupUrlStrategy.forStyle(prefs.catchupUrlStyle),
-            seekable = seekable && !(restart && rebuildRestartSeeks),
-        )
-        return CatchupStart.Started(CatchupPlayback(request, channel, usesOther, restart, session, clock))
+        // A provider's archive can hold less than it advertises (one version 404s while another
+        // has the programme), so every version whose archive covers it is queued for failover.
+        val age = now - request.programmeStartMillis
+        val fallbacks = versions.filter { it !== channel && candidateOf(it).covers(age) }
+        val archiveVersions = (listOf(channel) + fallbacks).map { version ->
+            CatchupVersion(
+                channel = version,
+                session = CatchupSession(
+                    account = account,
+                    streamId = version.streamId.toString(),
+                    programme = request.window,
+                    serverZone = zone,
+                    userOffsetHours = prefs.catchupOffsetHours,
+                    strategy = CatchupUrlStrategy.forStyle(prefs.catchupUrlStyle),
+                    seekable = seekable && !(restart && rebuildRestartSeeks),
+                ),
+            )
+        }
+        return CatchupStart.Started(CatchupPlayback(request, usesOther, restart, archiveVersions, clock))
     }
 
     companion object {
@@ -121,6 +135,11 @@ class CatchupPlaybackController(
             archiveDays = if (channel.streamId != null && channel.isPlayable) channel.archiveDays else 0,
         )
 
+        private fun CatchupCandidate.covers(ageMillis: Long): Boolean =
+            archiveDays > 0 && ageMillis <= archiveDays * DAY_MS
+
+        private const val DAY_MS = 86_400_000L
+
         internal fun serverZone(id: String?): ZoneId = id?.takeIf { it.isNotBlank() }?.let {
             try {
                 ZoneId.of(it.trim())
@@ -131,31 +150,56 @@ class CatchupPlaybackController(
     }
 }
 
+/** One archive version of a catch-up playback. */
+internal class CatchupVersion(val channel: LiveChannel, val session: CatchupSession)
+
 /**
  * One catch-up playback. The overlay sees the programme's own timeline (`0..durationMs`) whether
  * seeks are native or rebuild the URL. For a restarted airing programme, seeking is limited to
- * what has aired ([availableMs]). Confine to the main thread.
+ * what has aired ([availableMs]). The first version is the chosen one; the rest are failover
+ * versions, and [onSourceActive] follows the player onto whichever one is playing. Confine to
+ * the main thread.
  */
 class CatchupPlayback internal constructor(
     val request: CatchupRequest,
-    /** The version actually played (an other version when the selected one lacks archive). */
-    val channel: LiveChannel,
-    val usesOtherVersion: Boolean,
+    private val chosenIsOtherVersion: Boolean,
     val isRestart: Boolean,
-    private val session: CatchupSession,
+    private val versions: List<CatchupVersion>,
     private val clock: () -> Long,
 ) {
+    init {
+        require(versions.isNotEmpty()) { "At least one archive version is required" }
+    }
+
+    private var active = 0
+    private val session: CatchupSession get() = versions[active].session
+
+    /** The version actually played (an other version when the selected one lacks archive). */
+    val channel: LiveChannel get() = versions[active].channel
+    val usesOtherVersion: Boolean get() = active > 0 || chosenIsOtherVersion
     val durationMs: Long get() = session.durationMs
     val seekable: Boolean get() = session.seekable
     val streamId: String get() = session.streamId
 
     /** The source for the current segment. Its URL carries credentials: never log or store it. */
-    fun currentSource(): PlayableSource = PlayableSource(
-        id = "catchup:${channel.playlistId}:${session.streamId}:${request.programmeStartMillis}:${session.segmentStartMs}",
-        url = session.currentUrl,
-        label = channel.name,
+    fun currentSource(): PlayableSource = sourceOf(versions[active])
+
+    /** The active version's source, then the other versions' sources (failover order). */
+    fun sources(): List<PlayableSource> =
+        (listOf(versions[active]) + versions.filterIndexed { i, _ -> i != active }).map(::sourceOf)
+
+    /** The player moved to the source with [sourceId] (a failover); seeks follow it. */
+    fun onSourceActive(sourceId: String) {
+        val index = versions.indexOfFirst { sourceOf(it).id == sourceId }
+        if (index >= 0) active = index
+    }
+
+    private fun sourceOf(version: CatchupVersion) = PlayableSource(
+        id = "catchup:${version.channel.playlistId}:${version.session.streamId}:${request.programmeStartMillis}:${version.session.segmentStartMs}",
+        url = version.session.currentUrl,
+        label = version.channel.name,
         isLive = false,
-        accountKey = channel.playlistId.toString(),
+        accountKey = version.channel.playlistId.toString(),
     )
 
     /** Timeline length that can be played now: the whole programme, or what has aired so far. */
@@ -170,10 +214,14 @@ class CatchupPlayback internal constructor(
         val target = timelineMs.coerceIn(0, availableMs())
         return when (val action = session.seekTo(target)) {
             is CatchupSeekAction.NativeSeek -> CatchupSeekCommand.NativeSeek(action.positionMs, action.positionMs)
-            is CatchupSeekAction.Rebuild -> CatchupSeekCommand.Reload(currentSource(), action.residualMs, action.positionMs)
+            is CatchupSeekAction.Rebuild -> {
+                versions.forEachIndexed { i, v -> if (i != active) v.session.seekTo(target) }
+                CatchupSeekCommand.Reload(currentSource(), action.residualMs, action.positionMs, sources())
+            }
         }
     }
 
     override fun toString(): String =
-        "CatchupPlayback(channel=${channel.ordinal}, usesOtherVersion=$usesOtherVersion, isRestart=$isRestart, session=$session)"
+        "CatchupPlayback(channel=${channel.ordinal}, usesOtherVersion=$usesOtherVersion, isRestart=$isRestart, " +
+            "versions=${versions.size}, session=$session)"
 }

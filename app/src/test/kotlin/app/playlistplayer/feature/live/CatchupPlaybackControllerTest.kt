@@ -127,6 +127,30 @@ class CatchupPlaybackControllerTest {
     }
 
     @Test
+    fun `other versions whose archive covers the programme are queued for failover`() = runTest {
+        val hd = bbcOne.copy(ordinal = 12, streamId = 4321, archiveDays = 3)
+        val noArchive = bbcOne.copy(ordinal = 13, streamId = 5555, archiveDays = 0)
+        val playback = started(controller(), request(others = listOf(noArchive, hd)))
+        assertThat(playback.sources().map { it.url.substringAfterLast('/') }).containsExactly("1234.ts", "4321.ts").inOrder()
+
+        // The selected version 404s and the player fails over: the playback follows it.
+        playback.onSourceActive(playback.sources()[1].id)
+        assertThat(playback.channel).isEqualTo(hd)
+        assertThat(playback.usesOtherVersion).isTrue()
+        assertThat(playback.currentSource().url).endsWith("/4321.ts")
+    }
+
+    @Test
+    fun `restart rebuild seeks keep the other versions for failover`() = runTest {
+        now = utc("2026-10-29T19:50:00Z")
+        val hd = bbcOne.copy(ordinal = 12, streamId = 4321, archiveDays = 3)
+        val playback = started(controller(rebuildRestartSeeks = true), request(others = listOf(hd)))
+        val seek = playback.seekTo(40 * MINUTE) as CatchupSeekCommand.Reload
+        assertThat(seek.sources.map { it.url.substringAfter("/timeshift/user-secret/pass-secret/") })
+            .containsExactly("25/2026-10-29:20-40/1234.ts", "25/2026-10-29:20-40/4321.ts").inOrder()
+    }
+
+    @Test
     fun `other versions from another playlist are never used`() = runTest {
         val uhd = LiveChannel(1, ordinal = 11, groupOrdinal = 5, name = "UK: BBC One 4K", streamId = 9001, archiveDays = 0)
         val foreign = bbcOne.copy(playlistId = 2, streamId = 777)

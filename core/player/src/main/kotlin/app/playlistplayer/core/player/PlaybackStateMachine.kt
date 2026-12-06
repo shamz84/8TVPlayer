@@ -73,6 +73,9 @@ class PlaybackStateMachine(
     private var budgetStartedAt = 0L
     private var firstFrameSeen = false
     private var reconnectStep = 0
+
+    /** The watchdog runs on [PlaybackPolicy.seekTimeoutMs] until playback progresses again. */
+    private var seekPending = false
     private var mediaErrorRetries = 0
     private var connectionLimitRetries = 0
     private var playingSince = 0L
@@ -149,7 +152,10 @@ class PlaybackStateMachine(
     fun onBufferingChanged(buffering: Boolean) {
         val s = state.value as? PlaybackState.Playing ?: return
         if (s.buffering != buffering) {
-            if (!buffering && !paused) watchdog.arm(policy.stallThresholdMs)
+            if (!buffering && !paused) {
+                seekPending = false
+                watchdog.arm(policy.stallThresholdMs)
+            }
             set(s.copy(buffering = buffering))
         }
     }
@@ -158,7 +164,12 @@ class PlaybackStateMachine(
     fun onProgress(positionMs: Long) {
         val s = state.value as? PlaybackState.Playing ?: return
         if (!s.source.isLive) lastPositionMs = positionMs
-        watchdog.kick()
+        if (seekPending) {
+            seekPending = false
+            if (!paused) watchdog.arm(policy.stallThresholdMs)
+        } else {
+            watchdog.kick()
+        }
         if (clock() - playingSince >= policy.stablePlaybackResetMs) {
             reconnectStep = 0
             mediaErrorRetries = 0
@@ -169,14 +180,17 @@ class PlaybackStateMachine(
     fun onSeek(positionMs: Long) {
         val source = current ?: return
         if (!source.isLive) lastPositionMs = positionMs.coerceAtLeast(0)
-        if (state.value is PlaybackState.Playing && !paused) watchdog.arm(policy.stallThresholdMs)
+        seekPending = !source.isLive
+        if (state.value is PlaybackState.Playing && !paused) {
+            watchdog.arm(if (seekPending) policy.seekTimeoutMs else policy.stallThresholdMs)
+        }
     }
 
     /** The user paused or resumed; the watchdog does not run while paused. */
     fun onPausedChanged(isPaused: Boolean) {
         paused = isPaused
         if (state.value !is PlaybackState.Playing) return
-        if (isPaused) watchdog.disarm() else watchdog.arm(policy.stallThresholdMs)
+        if (isPaused) watchdog.disarm() else watchdog.arm(if (seekPending) policy.seekTimeoutMs else policy.stallThresholdMs)
     }
 
     /** The player reached the end of the media. On live this is a stream drop. */
@@ -234,8 +248,11 @@ class PlaybackStateMachine(
         prepareCount++
         streamOpen = true
         set(PlaybackState.Preparing(source, prepareCount, reconnecting = prepareCount > 1 || sessionHadFailure))
-        watchdog.arm(policy.startTimeoutMs)
-        driver.prepare(source, if (source.isLive) null else lastPositionMs)
+        seekPending = false
+        val startPositionMs = if (source.isLive) null else lastPositionMs
+        // Starting mid-file needs a seek first (a slow timestamp search in a long TS).
+        watchdog.arm(if ((startPositionMs ?: 0) > 0) policy.seekTimeoutMs else policy.startTimeoutMs)
+        driver.prepare(source, startPositionMs)
     }
 
     private fun handleFailure(error: PlaybackError) {

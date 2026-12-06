@@ -199,17 +199,37 @@ class VodBrowseViewModelTest {
     }
 
     @Test
-    fun `a finished show without cached episodes gets no next card and no network call`() = runTest(main.dispatcher) {
-        source.seriesCategory(1, "70", "EN Series").series(1, 201, "EN - Utopia (2013)", "70", tmdb = "46896")
-        seriesInfo.episodes(201, 1 to 1, 1 to 2)
+    fun `a finished show without cached episodes fetches its info once and gets its next card`() = runTest(main.dispatcher) {
+        // Progress synced from another TV: this device never opened the show.
+        source.seriesCategory(1, "70", "EN Series")
+            .series(1, 201, "EN - Utopia (2013)", "70", tmdb = "46896")
+            .series(1, 202, "EN - Lost (2004)", "70", tmdb = "4607")
+        seriesInfo.episodes(201, 1 to 1, 1 to 2).episodes(202, 1 to 1, 1 to 2)
         seriesInfo.cachedIds = emptySet()
         val utopia = titleKey(1, VodKind.SERIES, "201")
         progress.save(ProgressKey(utopia, 1, 1), 1, VodKind.SERIES, "S1 E1", "201", 99, 100)
 
         val s = loaded(vm(kind = VodKind.SERIES)).sections[0]
-        assertThat(s.titles.map { it.title }).containsExactly("Utopia")
-        assertThat(s.continueWatching).isEmpty()
-        assertThat(seriesInfo.calls).isEmpty()
+        assertThat(s.continueWatching.map { Triple(it.card.title, it.season to it.episode, it.upNext) })
+            .containsExactly(Triple("Utopia", 1 to 2, true))
+        // Only the show in Continue watching is fetched, never the rest of the catalog.
+        assertThat(seriesInfo.calls).containsExactly(201L)
+    }
+
+    @Test
+    fun `a failed info fetch leaves no next card and is not retried on refresh`() = runTest(main.dispatcher) {
+        source.seriesCategory(1, "70", "EN Series").series(1, 201, "EN - Utopia (2013)", "70", tmdb = "46896")
+        seriesInfo.episodes(201, 1 to 1, 1 to 2)
+        seriesInfo.cachedIds = emptySet()
+        seriesInfo.failing += 201L
+        val utopia = titleKey(1, VodKind.SERIES, "201")
+        progress.save(ProgressKey(utopia, 1, 1), 1, VodKind.SERIES, "S1 E1", "201", 99, 100)
+
+        val model = vm(kind = VodKind.SERIES)
+        assertThat(loaded(model).sections[0].continueWatching).isEmpty()
+        model.refresh()
+        assertThat(loaded(model).sections[0].continueWatching).isEmpty()
+        assertThat(seriesInfo.calls).containsExactly(201L)
     }
 
     @Test

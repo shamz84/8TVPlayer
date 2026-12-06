@@ -3,6 +3,7 @@ package app.playlistplayer.feature.vod
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.playlistplayer.core.consolidation.VodKind
+import app.playlistplayer.core.sync.catalog.DetailResult
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -63,8 +64,10 @@ data class VodBrowseUiState(
  *
  * Every read is an indexed query on the precomputed title index ([VodCatalogRepository]); this
  * ViewModel never groups or sorts the catalog. [changes] (index rebuilt after a catalog sync)
- * reloads the screen. TV shows' "next episode" uses cached series info only: details are fetched
- * when a title is opened, never while browsing.
+ * reloads the screen. TV shows' "next episode" uses cached series info; a show in Continue
+ * watching whose info was never cached on this device (progress synced from another TV) gets
+ * it fetched once in the background, at most [MAX_NEXT_FETCHES] shows per load. The rest of
+ * the catalog is never fetched while browsing.
  */
 class VodBrowseViewModel(
     val kind: VodKind,
@@ -89,6 +92,9 @@ class VodBrowseViewModel(
     private val loaded = HashMap<Long, Loaded>()
     private var refreshJob: Job? = null
     private val continueJobs = HashMap<Long, Job>()
+
+    /** Shows whose series info was fetched for an Up next card (once per screen). */
+    private val nextInfoRequested = HashSet<Pair<Long, String>>()
 
     init {
         refresh()
@@ -232,18 +238,59 @@ class VodBrowseViewModel(
         val repo = progress ?: return
         continueJobs[playlistId]?.cancel()
         continueJobs[playlistId] = viewModelScope.launch {
+            val missingInfo = ArrayList<String>()
             val cards = try {
-                continueCards(repo, playlistId, hidden)
+                continueCards(repo, playlistId, hidden, missingInfo)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 emptyList()
             }
             updateSection(playlistId) { it.copy(continueWatching = cards) }
+
+            // Finished shows without cached info (watched on another TV): fetch their info, then
+            // rebuild the row so their Up next cards appear.
+            val toFetch = missingInfo.distinct().filter { (playlistId to it) !in nextInfoRequested }.take(MAX_NEXT_FETCHES)
+            toFetch.forEach { nextInfoRequested += playlistId to it }
+            if (toFetch.isEmpty()) return@launch
+            var fetched = false
+            for (titleKey in toFetch) fetched = fetchSeriesInfo(playlistId, titleKey) || fetched
+            if (!fetched) return@launch
+            val again = try {
+                continueCards(repo, playlistId, hidden, ArrayList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            updateSection(playlistId) { it.copy(continueWatching = again) }
         }
     }
 
-    private suspend fun continueCards(repo: PlaybackProgressRepository, playlistId: Long, hidden: Set<String>): List<ContinueCard> {
+    /** Loads (and caches) series info for [titleKey]'s first source series that loads. */
+    private suspend fun fetchSeriesInfo(playlistId: Long, titleKey: String): Boolean {
+        val loader = seriesInfo ?: return false
+        for (itemId in repository.versionIds(playlistId, titleKey)) {
+            val seriesId = itemId.toLongOrNull() ?: continue
+            val result = try {
+                loader.load(playlistId, seriesId, forceRefresh = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            if (result is DetailResult.Loaded) return true
+        }
+        return false
+    }
+
+    /** [missingInfo] collects finished shows whose next episode is unknown for want of cached info. */
+    private suspend fun continueCards(
+        repo: PlaybackProgressRepository,
+        playlistId: Long,
+        hidden: Set<String>,
+        missingInfo: MutableList<String>,
+    ): List<ContinueCard> {
         val candidates = repo.recent(RECENT_SCAN).filter { it.playlistId == playlistId && it.kind == kind }
         if (candidates.isEmpty()) return emptyList()
         // Only titles still in the catalog and not parental-hidden (one indexed lookup).
@@ -267,7 +314,9 @@ class VodBrowseViewModel(
                         out += ContinueCard(card, p.key.season, p.key.episode, fraction)
                         continue
                     }
-                    val next = nextEpisode(playlistId, card.titleKey, p.key.season!!, p.key.episode!!) ?: continue
+                    val lookup = nextEpisode(playlistId, card.titleKey, p.key.season!!, p.key.episode!!)
+                    if (!lookup.infoCached) missingInfo += card.titleKey
+                    val next = lookup.next ?: continue
                     if (repo.isWatched(ProgressKey(card.titleKey, next.first, next.second))) continue
                     out += ContinueCard(card, next.first, next.second, upNext = true)
                 }
@@ -281,14 +330,16 @@ class VodBrowseViewModel(
      * info only: get_series_info runs when a series is opened, never while browsing. A show
      * without cached info gets no "next" card.
      */
-    private suspend fun nextEpisode(playlistId: Long, titleKey: String, season: Int, episode: Int): Pair<Int, Int>? {
-        val loader = seriesInfo ?: return null
+    private suspend fun nextEpisode(playlistId: Long, titleKey: String, season: Int, episode: Int): NextLookup {
+        val loader = seriesInfo ?: return NextLookup(null, infoCached = true)
         val order = compareBy<Pair<Int, Int>>({ it.first }, { it.second })
         val current = season to episode
         var best: Pair<Int, Int>? = null
+        var anyCached = false
         for (itemId in repository.versionIds(playlistId, titleKey)) {
             val seriesId = itemId.toLongOrNull() ?: continue
             val details = loader.cached(playlistId, seriesId) ?: continue
+            anyCached = true
             // Same numbering as the series screen: a missing episode number is its position in the season.
             val positionInSeason = HashMap<Int, Int>()
             details.episodes.sortedBy { it.sortOrder }
@@ -303,8 +354,11 @@ class VodBrowseViewModel(
                 ?.let { candidate -> if (best == null || order.compare(candidate, best!!) < 0) best = candidate }
             if (best != null) break
         }
-        return best
+        return NextLookup(best, anyCached)
     }
+
+    /** The next episode, if known; [infoCached] is false when no source series had cached info. */
+    private class NextLookup(val next: Pair<Int, Int>?, val infoCached: Boolean)
 
     private fun sectionSort(playlistId: Long): VodSort =
         state.value.sections.firstOrNull { it.playlist.id == playlistId }?.sort ?: VodSort.RECENTLY_ADDED
@@ -323,5 +377,8 @@ class VodBrowseViewModel(
         const val DEFAULT_PAGE_SIZE: Int = 60
         const val DEFAULT_ROW_LIMIT: Int = 20
         private const val RECENT_SCAN: Int = 500
+
+        /** Shows per load whose series info may be fetched for an Up next card. */
+        const val MAX_NEXT_FETCHES: Int = 5
     }
 }

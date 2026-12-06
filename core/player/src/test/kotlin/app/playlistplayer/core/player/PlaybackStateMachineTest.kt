@@ -290,9 +290,43 @@ class PlaybackStateMachineTest {
         f.machine.onSeek(180_000)
         advance(100)
         assertThat(f.state).isInstanceOf(PlaybackState.Playing::class.java)
-        advance(f.policy.stallThresholdMs - 100)
+        advance(f.policy.seekTimeoutMs - 100)
         advance(f.policy.reconnectBackoffInitialMs)
         assertThat(f.driver.calls.last()).isEqualTo("prepare:catchup@180000")
+    }
+
+    @Test
+    fun vodSeek_getsTheSeekTimeout_thenStallThresholdOnceProgressResumes() = runTest {
+        val f = MachineFixture(this)
+        f.machine.play(listOf(vod("catchup")))
+        f.machine.onFirstFrame()
+        f.machine.onProgress(1_000)
+        f.machine.onSeek(600_000)
+        // A slow TS seek (several redirected range requests) is not a stall.
+        advance(f.policy.seekTimeoutMs - 100)
+        assertThat(f.state).isInstanceOf(PlaybackState.Playing::class.java)
+        f.machine.onProgress(600_500)
+        advance(f.policy.stallThresholdMs + 10)
+        assertThat(f.history.filterIsInstance<PlaybackState.Stalled>()).hasSize(1)
+    }
+
+    @Test
+    fun vodSeekThatNeverCompletes_stallsAtTheSeekTimeout() = runTest {
+        val f = MachineFixture(this)
+        f.machine.play(listOf(vod("catchup")))
+        f.machine.onFirstFrame()
+        f.machine.onSeek(600_000)
+        advance(f.policy.seekTimeoutMs + 10)
+        assertThat(f.history.filterIsInstance<PlaybackState.Stalled>()).hasSize(1)
+    }
+
+    @Test
+    fun vodReprepareMidFile_getsTheSeekTimeoutToStart() = runTest {
+        val f = MachineFixture(this)
+        f.machine.play(listOf(vod("catchup")), startPositionMs = 600_000)
+        advance(f.policy.startTimeoutMs + 100)
+        assertThat(f.state).isInstanceOf(PlaybackState.Preparing::class.java)
+        assertThat(f.driver.prepareCount("catchup")).isEqualTo(1)
     }
 
     @Test
