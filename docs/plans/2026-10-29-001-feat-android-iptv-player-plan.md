@@ -1101,6 +1101,13 @@ This addendum records work requested after the original units. **Implemented** m
 - **Guide:** paging the time window no longer jumps the focused row to the top and back (verified on `.226`); a row loading under focus keeps it.
 - **Remaining:** mobile equivalents of the Menu actions; device checks of the Menu actions and credits marking; watch sync acceptance (R1–R15) still outstanding.
 
+## Session addendum — catch-up seeking, archive failover and synced Up next (2026-12-06)
+
+- **Release 0.2.3 / code 14:** installed on `.226`, `.96` and `.90`; `.169` still on 0.2.2.
+- **Catch-up seeks:** native seeking stays (the provider's timeshift honours `bytes=N-`), but on-demand seeks and mid-file prepares get a 30 s watchdog (`PlaybackPolicy.seekTimeoutMs`) instead of the 6 s stall / 8 s start limits, and `RangeRedirectCache` skips the provider's 302 hop for mid-file ranged reads. URL-rebuild seeking for completed programmes was rejected: a sub-minute residual still needs a native seek, and rounding to the minute breaks short skips.
+- **Archive failover:** catch-up queues every same-playlist version whose advertised archive covers the programme, as live does; seeks follow the version that plays. Advertised archive length is not trusted as proof the recording exists.
+- **Up next across TVs:** browse may now fetch series info, bounded to the shows in Continue watching that lack a cached copy (at most 5 per load, once per screen). This revises U18/U20's "browse never calls get_series_info" for this one case. Sharing the next episode through watch sync was considered and rejected (format change on every TV, stale when the provider adds episodes).
+
 ---
 
 ## System-Wide Impact
