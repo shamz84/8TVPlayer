@@ -1108,6 +1108,12 @@ This addendum records work requested after the original units. **Implemented** m
 - **Archive failover:** catch-up queues every same-playlist version whose advertised archive covers the programme, as live does; seeks follow the version that plays. Advertised archive length is not trusted as proof the recording exists.
 - **Up next across TVs:** browse may now fetch series info, bounded to the shows in Continue watching that lack a cached copy (at most 5 per load, once per screen). This revises U18/U20's "browse never calls get_series_info" for this one case. Sharing the next episode through watch sync was considered and rejected (format change on every TV, stale when the provider adds episodes).
 
+## Session addendum — guide Back to now and catch-up resume (2026-12-08)
+
+- **Release 0.2.4 / code 15:** installed on `.226`, `.96` and `.90`; `.169` still on 0.2.2. The APK is now named `8player-release.apk` (`base.archivesName`).
+- **Guide:** double-Left to return to now is removed (unreliable on the remote). Back returns the guide to the current time when browsing away from it; at now, Back opens the groups panel.
+- **Catch-up resume:** reopening a catch-up programme continues from where it was left (saved every 10 s, on pause and on exit; kept 8 days, per TV). Not shared through watch sync: catch-up is only available for a few days, so a per-device position is enough.
+
 ---
 
 ## System-Wide Impact

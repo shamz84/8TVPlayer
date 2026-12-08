@@ -57,7 +57,7 @@ fun MobileCatchupPlayerHost(
     FullscreenLandscapeEffect()
     val driver = rememberPlayerDriver(playback)
     val viewModel = viewModel(key = "mobile-catchup-player") {
-        CatchupPlayerViewModel(request, guide.catchup, driver, guide.clock)
+        CatchupPlayerViewModel(request, guide.catchup, driver, guide.clock, resume = guide.catchupResume)
     }
     MobileCatchupPlayerScreen(viewModel = viewModel, player = playback.player, onExit = onExit)
 }

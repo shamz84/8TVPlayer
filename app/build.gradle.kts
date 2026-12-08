@@ -12,6 +12,9 @@ val localProperties = Properties().apply {
     if (file.isFile) file.inputStream().use(::load)
 }
 
+// APKs are named 8player-<buildType>.apk (e.g. 8player-release.apk).
+base.archivesName.set("8player")
+
 fun secret(propertyKey: String, envKey: String): String? =
     localProperties.getProperty(propertyKey)?.takeIf { it.isNotBlank() }
         ?: providers.environmentVariable(envKey).orNull?.takeIf { it.isNotBlank() }
@@ -48,8 +51,8 @@ android {
         applicationId = "app.playlistplayer"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 14
-        versionName = "0.2.3"
+        versionCode = 15
+        versionName = "0.2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -6,7 +6,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import android.view.KeyEvent as AndroidKeyEvent
-import android.view.ViewConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,7 +98,7 @@ const val TV_GUIDE_ROW_BLOCK = 24
 
 /**
  * Dense TiviMate-style guide grid for the current group (U9, U21). D-pad moves between programmes;
- * Left/Right past the window edge page in time; double-tap Left to return to now.
+ * Left/Right past the window edge page in time; Back returns to now (handled by the Live TV screen).
  * OK plays catch-up, offers Watch live / Restart when eligible, plays other airing programmes live,
  * or shows details; long-press OK (or Info) shows details for any
  * programme; OK on the channel (logo, number, name) or a "No guide data" row watches the channel
@@ -201,7 +200,6 @@ private fun Grid(
 ) {
     val time = rememberTimeFormatter()
     val listState = rememberLazyListState()
-    val leftDoubleTap = remember(viewModel) { GuideLeftDoubleTap(ViewConfiguration.getDoubleTapTimeout().toLong()) }
     val focusRequester = remember { FocusRequester() }
     val focusState = viewModel.focusedCell.collectAsStateWithLifecycle()
     val windowStart = state.windowStartMillis
@@ -273,14 +271,7 @@ private fun Grid(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(TvDensity.GuideRowGap),
-                    modifier = Modifier.fillMaxSize().testTag(EpgTags.GRID).onPreviewKeyEvent { event ->
-                        if (leftDoubleTap.onKeyEvent(event.nativeKeyEvent)) {
-                            viewModel.jumpToNow()
-                            true
-                        } else {
-                            false
-                        }
-                    },
+                    modifier = Modifier.fillMaxSize().testTag(EpgTags.GRID),
                 ) {
                     items(state.rows, key = { it.channel.ordinal }, contentType = { "row" }) { row ->
                         GuideRow(

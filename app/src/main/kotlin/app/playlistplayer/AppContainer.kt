@@ -783,6 +783,11 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
         )
     }
 
+    /** Where catch-up programmes were left (resume on reopening). */
+    val catchupResumeStore: app.playlistplayer.feature.live.CatchupResumeStore by lazy {
+        app.playlistplayer.feature.live.SharedPrefsCatchupResumeStore(appContext, clock = overrides.clock)
+    }
+
     val movieInfoLoader: MovieInfoLoader by lazy { MovieInfoLoader.from(vodInfoRepository) }
 
     val seriesInfoLoader: SeriesInfoLoader by lazy { SeriesInfoLoader.from(seriesInfoRepository) }

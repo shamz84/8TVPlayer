@@ -24,7 +24,7 @@ cd Z:\training\8TVPlayer
 
 `local.properties` holds `sdk.dir` and is untracked.
 
-Debug APK: `app\build\outputs\apk\debug\app-debug.apk`.
+Debug APK: `app\build\outputs\apk\debug\8player-debug.apk`. Release APK: `app\build\outputs\apk\release\8player-release.apk` (named by `base.archivesName` in `app/build.gradle.kts`).
 
 ### Separate debug test build
 
@@ -100,7 +100,7 @@ To embed a Drive API key, see the last section of [../../docs/ANDROID_PLAYER_SET
 
    ```powershell
    adb connect <device-ip>:5555
-   adb install -r app-release.apk
+   adb install -r 8player-release.apk
    ```
 
    Accept the debugging prompt on the TV the first time.
@@ -130,13 +130,11 @@ in the app's catch-up controller wiring and may behave differently across provid
 
 ### TV guide controls
 
-These describe the current working tree. Progressive loading and the double-Left shortcut were
-included in the signed APK installed on `.226`, `.90` and `.96` on 2026-11-23, but still need
-device validation.
+These describe the current working tree.
 
-- Back from the guide opens the category panel at the selected category. Left and Right move
-  through programmes; double-tap Left to return to the current time. Left on the channel
-  column opens the categories.
+- Back from the guide returns to the current time when another time or day is showing; at the
+  current time, Back opens the category panel at the selected category. Left and Right move
+  through programmes. Left on the channel column opens the categories.
 - Selecting an airing programme plays live immediately unless it is eligible for restart, in
   which case the guide offers live or from the beginning. Returning from live opens the guide
   at the current time; returning from guide-selected catch-up keeps its selected time.

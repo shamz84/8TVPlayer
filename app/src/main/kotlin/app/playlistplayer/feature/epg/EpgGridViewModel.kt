@@ -146,6 +146,12 @@ class EpgGridViewModel(
     /** Moves the window by [slots] 30-minute slots (D-pad past the window edge). */
     fun shiftSlots(slots: Int) = moveTo(windowStart + slots * SLOT_MILLIS)
 
+    /** True when the guide shows a time window that does not contain now (Back returns to now). */
+    fun isAwayFromNow(): Boolean {
+        val s = mutableState.value
+        return playable.isNotEmpty() && !s.showNowLine
+    }
+
     /** Back to now. */
     fun jumpToNow() {
         preserveTimeOnReturn = false

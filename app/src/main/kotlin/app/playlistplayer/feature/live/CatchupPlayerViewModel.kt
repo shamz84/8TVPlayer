@@ -45,7 +45,8 @@ data class CatchupPlayerUiState(
  * Catch-up player (U8): starts [request] through [controller], shows the programme-relative
  * timeline and applies D-pad seeks ([SeekAccelerator] steps, committed on key up) as a native
  * seek or a URL rebuild. The screen calls [start] once composed, then [tick] about every 500 ms
- * to update the position.
+ * to update the position. The position is saved to [resume] (every [SAVE_INTERVAL_MS], on pause
+ * and on [stop]) and opening the same programme again resumes there; it is cleared near the end.
  */
 class CatchupPlayerViewModel(
     private val request: CatchupRequest,
@@ -53,7 +54,11 @@ class CatchupPlayerViewModel(
     private val driver: PlayerDriver,
     private val clock: () -> Long = System::currentTimeMillis,
     private val controlsTimeoutMs: Long = DEFAULT_CONTROLS_TIMEOUT_MS,
+    private val resume: CatchupResumeStore = InMemoryCatchupResumeStore(),
 ) : ViewModel() {
+
+    private val resumeKey = CatchupResumeStore.keyOf(request)
+    private var lastSavedAt = 0L
 
     private val mutableState = MutableStateFlow(
         CatchupPlayerUiState(
@@ -89,6 +94,7 @@ class CatchupPlayerViewModel(
             is CatchupStart.Started -> {
                 val p = result.playback
                 playback = p
+                val saved = resume.position(resumeKey)?.takeIf { it in RESUME_MIN_MS..(p.availableMs() - END_MARGIN_MS) }
                 mutableState.update {
                     it.copy(
                         loading = false,
@@ -97,10 +103,14 @@ class CatchupPlayerViewModel(
                         isRestart = p.isRestart,
                         durationMs = p.durationMs,
                         availableMs = p.availableMs(),
-                        positionMs = 0,
+                        positionMs = saved ?: 0,
                     )
                 }
-                driver.play(p.sources())
+                when (val command = saved?.let(p::seekTo)) {
+                    null -> driver.play(p.sources())
+                    is CatchupSeekCommand.NativeSeek -> driver.play(p.sources(), command.playerPositionMs)
+                    is CatchupSeekCommand.Reload -> driver.play(command.sources, command.startPositionMs)
+                }
                 showControls()
             }
             CatchupStart.NotEligible -> mutableState.update { it.copy(loading = false, error = CatchupError.NOT_ELIGIBLE) }
@@ -142,6 +152,7 @@ class CatchupPlayerViewModel(
         if (playback == null) return
         if (s.isPaused) driver.resume() else driver.pause()
         mutableState.update { it.copy(isPaused = !s.isPaused) }
+        if (!s.isPaused) saveResume(force = true)
         showControls()
     }
 
@@ -152,6 +163,22 @@ class CatchupPlayerViewModel(
         if (s.seek != null) return
         mutableState.update {
             it.copy(positionMs = p.timelinePositionMs(driver.positionMs), availableMs = p.availableMs(clock()))
+        }
+        saveResume(force = false)
+    }
+
+    /** Saves where the programme was left (cleared in the last minute, so it starts over next time). */
+    private fun saveResume(force: Boolean) {
+        val p = playback ?: return
+        val s = mutableState.value
+        if (s.loading || s.error != null) return
+        val now = clock()
+        if (!force && now - lastSavedAt < SAVE_INTERVAL_MS) return
+        lastSavedAt = now
+        val position = s.positionMs
+        when {
+            s.ended || position >= p.durationMs - END_MARGIN_MS -> resume.clear(resumeKey)
+            position >= RESUME_MIN_MS -> resume.save(resumeKey, position)
         }
     }
 
@@ -184,7 +211,15 @@ class CatchupPlayerViewModel(
         }
     }
 
-    fun stop() = driver.stop()
+    fun stop() {
+        playback?.let { p ->
+            if (!mutableState.value.ended && mutableState.value.seek == null) {
+                mutableState.update { it.copy(positionMs = p.timelinePositionMs(driver.positionMs)) }
+            }
+        }
+        saveResume(force = true)
+        driver.stop()
+    }
 
     private fun onPlaybackState(state: PlaybackState) {
         val p = playback
@@ -197,10 +232,22 @@ class CatchupPlayerViewModel(
         mutableState.update {
             it.copy(status = PlaybackStatus.from(state), ended = state is PlaybackState.Ended)
         }
-        if (state is PlaybackState.Ended) showControls()
+        if (state is PlaybackState.Ended) {
+            resume.clear(resumeKey)
+            showControls()
+        }
     }
 
     companion object {
         const val DEFAULT_CONTROLS_TIMEOUT_MS = 5_000L
+
+        /** How often the catch-up position is saved while playing. */
+        const val SAVE_INTERVAL_MS = 10_000L
+
+        /** Positions before this are not worth resuming. */
+        const val RESUME_MIN_MS = 30_000L
+
+        /** Within this of the end the programme counts as finished and starts over next time. */
+        const val END_MARGIN_MS = 60_000L
     }
 }

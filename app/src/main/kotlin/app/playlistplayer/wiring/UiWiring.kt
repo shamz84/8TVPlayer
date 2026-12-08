@@ -52,6 +52,7 @@ fun AppContainer.uiDependencies(): UiDependencies {
         catchup = catchupController,
         nowNext = nowNextSource,
         history = channelHistory,
+        catchupResume = catchupResumeStore,
     )
     val screens = ScreenDependencies(
         home = { homeViewModel() },

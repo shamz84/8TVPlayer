@@ -204,20 +204,6 @@ class LiveTvScreenTest {
     }
 
     @Test
-    fun `double left returns to the current programme`() {
-        show()
-        val current = compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("The Celebrity Traitors")), useUnmergedTree = true).onFirst()
-        current.performKeyInput { pressKey(Key.DirectionRight) }
-        val future = compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("Question Time")), useUnmergedTree = true).onFirst()
-        future.performKeyInput {
-            pressKey(Key.DirectionLeft)
-            pressKey(Key.DirectionLeft)
-        }
-        compose.waitForIdle()
-        current.assertIsFocused()
-    }
-
-    @Test
     fun `left pages back from a guide window hours ahead`() {
         f.grid.add(10, programme(7, "bbc1", utc("2026-10-29T21:00:00Z"), utc("2026-10-29T23:00:00Z"), "Late programme"))
         show()
@@ -237,7 +223,7 @@ class LiveTvScreenTest {
     }
 
     @Test
-    fun `double left returns to now from a guide window hours ahead`() {
+    fun `back returns to now from a guide window hours ahead`() {
         f.grid.add(10, programme(7, "bbc1", utc("2026-10-29T21:00:00Z"), utc("2026-10-29T23:00:00Z"), "Late programme"))
         show()
         val current = compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("The Celebrity Traitors")), useUnmergedTree = true).onFirst()
@@ -249,11 +235,9 @@ class LiveTvScreenTest {
         late.performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
         assertThat(exists(hasTestTag(EpgTags.NOW_LINE))).isFalse()
-        late.performKeyInput {
-            pressKey(Key.DirectionLeft)
-            pressKey(Key.DirectionLeft)
-        }
+        compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
+        assertThat(exists(hasTestTag(EpgTags.NOW_LINE))).isTrue()
         current.assertIsFocused()
     }
 

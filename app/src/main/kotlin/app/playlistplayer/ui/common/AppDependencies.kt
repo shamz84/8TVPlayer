@@ -110,6 +110,7 @@ class PlaybackDependencies(
  * @property clock wall clock shared by the grid and the players (tests inject a fixed one).
  * @property zone time zone of the grid's slots and day boundaries (the device's).
  * @property history live channels tuned this session (last-channel shortcut, Live TV preview).
+ * @property catchupResume where catch-up programmes were left, for resuming.
  */
 class GuideDependencies(
     val channels: LiveChannelSource,
@@ -120,6 +121,8 @@ class GuideDependencies(
     val clock: () -> Long = System::currentTimeMillis,
     val zone: ZoneId = ZoneId.systemDefault(),
     val history: app.playlistplayer.feature.live.ChannelHistory = app.playlistplayer.feature.live.ChannelHistory(),
+    /** Where catch-up programmes were left (resume on reopening). */
+    val catchupResume: app.playlistplayer.feature.live.CatchupResumeStore = app.playlistplayer.feature.live.InMemoryCatchupResumeStore(),
 )
 
 /** Factories of the Home, Search and Settings ViewModels (each screen gets its own instance). */

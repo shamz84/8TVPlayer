@@ -297,6 +297,7 @@ class EpgGridViewModelTest {
         vm.pageForward()
         advanceUntilIdle()
         assertThat(vm.state.value.showNowLine).isFalse()
+        assertThat(vm.isAwayFromNow()).isTrue()
         now += 25 * 60_000
         vm.onReturn()
         advanceUntilIdle()
@@ -304,6 +305,7 @@ class EpgGridViewModelTest {
         assertThat(vm.focusedCell.value?.programmeId).isEqualTo(5)
         assertThat(vm.state.value.windowStartMillis).isEqualTo(utc("2026-10-29T20:00:00Z"))
         assertThat(vm.state.value.showNowLine).isTrue()
+        assertThat(vm.isAwayFromNow()).isFalse()
         assertThat(vm.state.value.nowResetVersion).isEqualTo(1)
     }
 

@@ -415,7 +415,7 @@ private fun TvEntryContent(
             if (playback == null || guide == null) return Unavailable(onClose)
             val driver = remember(playback) { ExoPlayerDriver(playback.controller, playback.player) }
             val viewModel = viewModel(key = "tv-catchup-player") {
-                CatchupPlayerViewModel(screen.request, guide.catchup, driver, guide.clock)
+                CatchupPlayerViewModel(screen.request, guide.catchup, driver, guide.clock, resume = guide.catchupResume)
             }
             CatchupPlayerScreen(viewModel = viewModel, player = playback.player, onExit = onClose)
         }

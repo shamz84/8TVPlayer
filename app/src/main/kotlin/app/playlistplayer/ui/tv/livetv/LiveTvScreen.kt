@@ -196,7 +196,15 @@ fun LiveTvScreen(
         entry = numberEntry.state
     }
     BackHandler(enabled = !entry.isActive && state.groupsPanelOpen) { closePanel() }
-    BackHandler(enabled = !entry.isActive && !state.groupsPanelOpen && contentHasFocus && group != null && !showRecent && !showOrder) { viewModel.openGroupsPanel() }
+    // Back in the guide: first back to the current time, then (already at now) the groups panel.
+    BackHandler(enabled = !entry.isActive && !state.groupsPanelOpen && contentHasFocus && group != null && !showRecent && !showOrder) {
+        if (grid != null && grid.isAwayFromNow()) {
+            grid.jumpToNow()
+            gridFocusRequest++
+        } else {
+            viewModel.openGroupsPanel()
+        }
+    }
 
     Box(
         modifier = modifier
