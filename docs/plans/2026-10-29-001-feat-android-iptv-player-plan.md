@@ -1177,7 +1177,7 @@ This addendum records work requested after the original units. **Implemented** m
 
 - **Requested:** users with Xtream login details can add their playlist (U24, R41–R42). They can paste a provider link to fill the server, username and password, or type them; they still choose whether on-demand is loaded. Google Drive file ID stays the default source.
 - **Also requested:** a Drive playlist with on-demand off should still show the account expiry (U25, R43). Today expiry comes only from the catalog sync, which is skipped when on-demand is off.
-- **Status:** implemented; released in 0.2.5 (code 16), installed on `.226` and `.96`, not yet device-tested. Deviations from the plan: the TV password field shows the text as typed (D-pad read-back, as for the M3U URL field), the phone masks it with Show/Hide; the account check for on-demand-off playlists runs after each playlist refresh and after onboarding, not on opening Settings (the periodic refresh keeps it current).
+- **Status:** implemented; released in 0.2.5 (code 16), installed on `.226`, `.96` and `.90`, not yet device-tested. Deviations from the plan: the TV password field shows the text as typed (D-pad read-back, as for the M3U URL field), the phone masks it with Show/Hide; the account check for on-demand-off playlists runs after each playlist refresh and after onboarding, not on opening Settings (the periodic refresh keeps it current).
 
 ---
 
