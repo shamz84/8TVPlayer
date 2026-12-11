@@ -1,5 +1,6 @@
 package app.playlistplayer.wiring
 
+import app.playlistplayer.core.parsing.m3u.AccountExtractor
 import androidx.annotation.MainThread
 import app.playlistplayer.AppContainer
 import app.playlistplayer.core.player.PlayableSource
@@ -86,6 +87,7 @@ fun AppContainer.uiDependencies(): UiDependencies {
         screens = screens,
         app = app,
         onReorderPlaylists = { order -> applicationScope.launch { preferencesRepository.setPlaylistOrder(order) } },
+        parseXtreamLink = { link -> AccountExtractor.fromUrl(link) },
     )
     return UiDependencies(shared, MobileRootDependencies(shared = shared, vod = vod, playback = player, guide = guide))
 }

@@ -243,7 +243,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Drive file ids via [driveClient]; M3U URLs (U15) via a conditional GET on the shared client. */
-    val playlistSourceFactory: PlaylistSourceFactory by lazy { DefaultPlaylistSourceFactory(driveClient, okHttpClient) }
+    val playlistSourceFactory: PlaylistSourceFactory by lazy { DefaultPlaylistSourceFactory(driveClient, okHttpClient, xtreamClient = xtreamClient) }
 
     /**
      * Encrypted stream URLs of non-Xtream playlist entries (Room never stores URLs). App-private,
@@ -469,6 +469,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
         val canonical = when (val source = secureStore.sourceReference(playlistId) ?: return null) {
             is SourceReference.Drive -> "drive:" + source.fileId
             is SourceReference.M3uUrl -> "m3u:" + source.url.trim()
+            is SourceReference.Xtream -> "xtream:" + source.account.baseUrl.lowercase() + "/" + source.account.username
         }
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
         return "watch-" + digest.joinToString("") { "%02x".format(it) }.take(32) + ".json"
@@ -514,6 +515,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
             scope = applicationScope,
             logger = logger.withTag("Onboarding"),
             saveEpgOverride = { id, url -> secureStore.putEpgOverrideUrl(id, url) },
+            refreshAccountStatus = { id -> catalogSyncer.refreshAccountStatus(id) },
         )
     }
 

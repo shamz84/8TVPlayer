@@ -48,7 +48,7 @@ object SettingsTexts {
             ?: SettingsText(R.string.settings_health_cached_undated)
     }
 
-    /** Account lines (status, expiry, connections); empty when Xtream is off or unknown. */
+    /** Account lines (status, expiry, connections); empty when the playlist has no known account. */
     fun account(summary: PlaylistSummary): List<SettingsText> {
         val account = summary.account ?: return if (summary.accountExpired) listOf(SettingsText(R.string.settings_account_expired)) else emptyList()
         return buildList {

@@ -206,7 +206,11 @@ class PlaylistSyncer(
         }
 
         // A get.php M3U URL names the account itself; the entries' majority account wins when present.
-        val sourceAccount = (reference as? SourceReference.M3uUrl)?.let { M3uUrlSource.accountFromUrl(it.url) }
+        val sourceAccount = when (reference) {
+            is SourceReference.M3uUrl -> M3uUrlSource.accountFromUrl(reference.url)
+            is SourceReference.Xtream -> reference.account
+            else -> null
+        }
         val newAccount = parsed.extraction.account ?: sourceAccount
         val xtreamAvailable = parsed.extraction.isXtreamShaped || sourceAccount != null
         val oldAccount = secureStore.account(playlistId)

@@ -36,6 +36,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -66,6 +71,7 @@ import app.playlistplayer.feature.onboarding.OnboardingUiState
 import app.playlistplayer.feature.onboarding.OnboardingViewModel
 import app.playlistplayer.feature.onboarding.SourceType
 import app.playlistplayer.feature.onboarding.StageStatus
+import app.playlistplayer.feature.onboarding.XtreamLinkResult
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.mobile.MobileDimens
 import kotlinx.coroutines.launch
@@ -80,6 +86,10 @@ object MobileOnboardingTags {
     const val CONTINUE = "mobile.onboarding.continue"
     const val READBACK = "mobile.onboarding.readback"
     const val START_WATCHING = "mobile.onboarding.startWatching"
+    const val XTREAM_LINK = "mobile.onboarding.xtreamLink"
+    const val XTREAM_SERVER = "mobile.onboarding.xtreamServer"
+    const val XTREAM_USERNAME = "mobile.onboarding.xtreamUsername"
+    const val XTREAM_PASSWORD = "mobile.onboarding.xtreamPassword"
 }
 
 /**
@@ -151,6 +161,7 @@ private fun Form(state: OnboardingUiState, isFirstRun: Boolean, viewModel: Onboa
     when (state.sourceType) {
         SourceType.DriveId -> DriveField(state, viewModel)
         SourceType.M3uUrl -> M3uField(state, viewModel)
+        SourceType.Xtream -> XtreamLoginFields(state, viewModel)
     }
 
     XtreamToggle(state, viewModel::onXtreamToggled)
@@ -188,7 +199,7 @@ private fun Form(state: OnboardingUiState, isFirstRun: Boolean, viewModel: Onboa
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SourceTypeSelector(selected: SourceType, onChange: (SourceType) -> Unit) {
-    val options = listOf(SourceType.DriveId to R.string.onboarding_source_drive, SourceType.M3uUrl to R.string.onboarding_source_m3u)
+    val options = SourceType.entries.map { it to OnboardingText.sourceLabel(it) }
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
         Text(stringResource(R.string.onboarding_source_label), style = MaterialTheme.typography.titleSmall, color = UiTokens.OnSurfaceMuted)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.SOURCE)) {
@@ -285,6 +296,72 @@ private fun DriveField(state: OnboardingUiState, viewModel: OnboardingViewModel)
             }
         }
     }
+}
+
+@Composable
+private fun XtreamLoginFields(state: OnboardingUiState, viewModel: OnboardingViewModel) {
+    val keyboard = KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Uri,
+        imeAction = ImeAction.Next,
+    )
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value = state.xtreamLinkText,
+        onValueChange = viewModel::onXtreamLinkChanged,
+        label = { Text(stringResource(R.string.onboarding_xtream_link_label)) },
+        supportingText = {
+            Text(
+                stringResource(OnboardingText.xtreamLinkHint(state.xtreamLinkResult)),
+                color = when (state.xtreamLinkResult) {
+                    XtreamLinkResult.Filled -> UiTokens.Success
+                    XtreamLinkResult.NotRecognised -> UiTokens.Warning
+                    XtreamLinkResult.None -> UiTokens.OnSurfaceMuted
+                },
+            )
+        },
+        trailingIcon = { PasteButton(viewModel::onXtreamLinkChanged) },
+        singleLine = true,
+        keyboardOptions = keyboard,
+        modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.XTREAM_LINK),
+    )
+    OutlinedTextField(
+        value = state.xtreamServer,
+        onValueChange = viewModel::onXtreamServerChanged,
+        label = { Text(stringResource(R.string.onboarding_xtream_server_label)) },
+        singleLine = true,
+        keyboardOptions = keyboard,
+        modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.XTREAM_SERVER),
+    )
+    OutlinedTextField(
+        value = state.xtreamUsername,
+        onValueChange = viewModel::onXtreamUsernameChanged,
+        label = { Text(stringResource(R.string.onboarding_xtream_username_label)) },
+        singleLine = true,
+        keyboardOptions = keyboard.copy(keyboardType = KeyboardType.Text),
+        modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.XTREAM_USERNAME),
+    )
+    OutlinedTextField(
+        value = state.xtreamPassword,
+        onValueChange = viewModel::onXtreamPasswordChanged,
+        label = { Text(stringResource(R.string.onboarding_xtream_password_label)) },
+        supportingText = {
+            Text(
+                stringResource(OnboardingText.xtreamHint(state.xtreamValidation)),
+                color = if (state.xtreamValidation.isValid) UiTokens.Success else UiTokens.OnSurfaceMuted,
+            )
+        },
+        trailingIcon = {
+            TextButton(onClick = { showPassword = !showPassword }) {
+                Text(stringResource(if (showPassword) R.string.onboarding_xtream_password_hide else R.string.onboarding_xtream_password_show))
+            }
+        },
+        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        singleLine = true,
+        keyboardOptions = keyboard.copy(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.XTREAM_PASSWORD),
+    )
 }
 
 @Composable

@@ -40,6 +40,30 @@ object OnboardingText {
     }
 
     @StringRes
+    fun xtreamHint(validation: XtreamLoginValidation): Int = when (validation) {
+        XtreamLoginValidation.Empty -> R.string.onboarding_xtream_login_hint_empty
+        XtreamLoginValidation.MissingServer -> R.string.onboarding_xtream_login_hint_missing_server
+        XtreamLoginValidation.InvalidServer -> R.string.onboarding_xtream_login_hint_invalid_server
+        XtreamLoginValidation.MissingUsername -> R.string.onboarding_xtream_login_hint_missing_username
+        XtreamLoginValidation.MissingPassword -> R.string.onboarding_xtream_login_hint_missing_password
+        XtreamLoginValidation.Valid -> R.string.onboarding_xtream_login_hint_valid
+    }
+
+    @StringRes
+    fun xtreamLinkHint(result: XtreamLinkResult): Int = when (result) {
+        XtreamLinkResult.None -> R.string.onboarding_xtream_link_hint
+        XtreamLinkResult.Filled -> R.string.onboarding_xtream_link_filled
+        XtreamLinkResult.NotRecognised -> R.string.onboarding_xtream_link_not_recognised
+    }
+
+    @StringRes
+    fun sourceLabel(type: SourceType): Int = when (type) {
+        SourceType.DriveId -> R.string.onboarding_source_drive
+        SourceType.M3uUrl -> R.string.onboarding_source_m3u
+        SourceType.Xtream -> R.string.onboarding_source_xtream
+    }
+
+    @StringRes
     fun stageName(stage: OnboardingStage): Int = when (stage) {
         OnboardingStage.Playlist -> R.string.onboarding_stage_playlist
         OnboardingStage.Channels -> R.string.onboarding_stage_channels

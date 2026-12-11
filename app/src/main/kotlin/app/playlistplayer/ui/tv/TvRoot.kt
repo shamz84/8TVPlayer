@@ -108,6 +108,8 @@ class TvRootDependencies(
     val screens: ScreenDependencies? = null,
     val app: AppStateDependencies? = null,
     val onReorderPlaylists: (List<Long>) -> Unit = {},
+    /** The Xtream account a pasted provider link names (Xtream login form, U24). */
+    val parseXtreamLink: (String) -> app.playlistplayer.core.model.XtreamAccount? = { null },
 )
 
 object TvRootTags {
@@ -149,7 +151,7 @@ fun TvRoot(dependencies: TvRootDependencies? = null) {
                 dependencies != null && (hasPlaylists == false && !justOnboarded || addingPlaylist) -> {
                     val firstRun = !addingPlaylist
                     val onboarding = viewModel(key = "onboarding-$onboardingRun") {
-                        OnboardingViewModel(dependencies.onboarder, dependencies.isXtreamShaped)
+                        OnboardingViewModel(dependencies.onboarder, dependencies.isXtreamShaped, parseXtreamLink = dependencies.parseXtreamLink)
                     }
                     OnboardingScreen(
                         viewModel = onboarding,

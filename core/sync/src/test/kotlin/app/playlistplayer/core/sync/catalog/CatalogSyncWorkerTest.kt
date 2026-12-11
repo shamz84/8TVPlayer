@@ -124,6 +124,26 @@ class CatalogSyncWorkerTest {
     // ---- syncer ----
 
     @Test
+    fun refreshAccountStatusWithXtreamOffStoresDetailsWithoutTheCatalog() = runBlocking<Unit> {
+        val id = playlist(xtream = false)
+        assertThat(syncer().refreshAccountStatus(id)).isTrue()
+        assertThat(actions).containsExactly("account")
+        val status = catalog.accountStatus(id)!!
+        assertThat(status.isActive).isTrue()
+        assertThat(status.expDate).isNotNull()
+        assertThat(catalog.state(id)?.activeGeneration).isNull()
+    }
+
+    @Test
+    fun refreshAccountStatusMarksARejectedLogin() = runBlocking<Unit> {
+        val id = playlist(xtream = false)
+        overrides["account"] = { json("", code = 401) }
+        assertThat(syncer().refreshAccountStatus(id)).isFalse()
+        assertThat(catalog.accountStatus(id)!!.isActive).isFalse()
+    }
+
+
+    @Test
     fun fullSyncWritesAccountLiveInfoVodAndSeriesThenClearsStale() = runBlocking<Unit> {
         val id = playlist()
         assertThat(h.store.syncState(id)!!.catalogStale).isTrue()

@@ -121,7 +121,7 @@ fun MobileRoot(dependencies: MobileRootDependencies? = null) {
 
                 shared != null && hasPlaylists == false && !justOnboarded -> {
                     val onboarding = viewModel(key = "mobile-onboarding-$onboardingRun") {
-                        OnboardingViewModel(shared.onboarder, shared.isXtreamShaped)
+                        OnboardingViewModel(shared.onboarder, shared.isXtreamShaped, parseXtreamLink = shared.parseXtreamLink)
                     }
                     MobileOnboardingScreen(
                         viewModel = onboarding,
@@ -406,7 +406,7 @@ private fun PushedEntry(entry: MobileEntry, dependencies: MobileRootDependencies
         }
         MobileScreen.AddPlaylist -> {
             val shared = dependencies?.shared ?: return MobilePlaceholder(Destination.Settings)
-            val onboarding = viewModel { OnboardingViewModel(shared.onboarder, shared.isXtreamShaped) }
+            val onboarding = viewModel { OnboardingViewModel(shared.onboarder, shared.isXtreamShaped, parseXtreamLink = shared.parseXtreamLink) }
             MobileOnboardingScreen(
                 viewModel = onboarding,
                 isFirstRun = false,

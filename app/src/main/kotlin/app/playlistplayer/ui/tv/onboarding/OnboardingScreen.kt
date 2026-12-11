@@ -27,6 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -57,6 +62,7 @@ import app.playlistplayer.feature.onboarding.OnboardingUiState
 import app.playlistplayer.feature.onboarding.OnboardingViewModel
 import app.playlistplayer.feature.onboarding.SourceType
 import app.playlistplayer.feature.onboarding.StageStatus
+import app.playlistplayer.feature.onboarding.XtreamLinkResult
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.tv.components.TvButton
 import app.playlistplayer.ui.tv.components.TvTextField
@@ -72,6 +78,10 @@ object OnboardingTags {
     const val CONTINUE = "onboarding.continue"
     const val ID_READBACK = "onboarding.readback"
     const val START_WATCHING = "onboarding.startWatching"
+    const val XTREAM_LINK = "onboarding.xtreamLink"
+    const val XTREAM_SERVER = "onboarding.xtreamServer"
+    const val XTREAM_USERNAME = "onboarding.xtreamUsername"
+    const val XTREAM_PASSWORD = "onboarding.xtreamPassword"
 }
 
 /** Callbacks of the onboarding UI, so [OnboardingContent] stays stateless. */
@@ -85,6 +95,10 @@ data class OnboardingActions(
     val onContinue: () -> Unit,
     val onCancelProgress: () -> Unit,
     val onCuratedEpgToggled: (Boolean) -> Unit = {},
+    val onXtreamLinkChanged: (String) -> Unit = {},
+    val onXtreamServerChanged: (String) -> Unit = {},
+    val onXtreamUsernameChanged: (String) -> Unit = {},
+    val onXtreamPasswordChanged: (String) -> Unit = {},
 )
 
 /**
@@ -124,6 +138,10 @@ fun OnboardingScreen(
                 onContinue = { viewModel.continueToApp() },
                 onCancelProgress = { viewModel.onBack() },
                 onCuratedEpgToggled = viewModel::onCuratedEpgToggled,
+                onXtreamLinkChanged = viewModel::onXtreamLinkChanged,
+                onXtreamServerChanged = viewModel::onXtreamServerChanged,
+                onXtreamUsernameChanged = viewModel::onXtreamUsernameChanged,
+                onXtreamPasswordChanged = viewModel::onXtreamPasswordChanged,
             )
         },
     )
@@ -198,6 +216,7 @@ private fun OnboardingForm(state: OnboardingUiState, isFirstRun: Boolean, action
         when (state.sourceType) {
             SourceType.DriveId -> DriveField(state, actions, moveDown)
             SourceType.M3uUrl -> M3uField(state, actions, moveDown)
+            SourceType.Xtream -> XtreamLoginFields(state, actions, moveDown)
         }
 
         // 4. Xtream toggle
@@ -230,15 +249,29 @@ private fun OnboardingForm(state: OnboardingUiState, isFirstRun: Boolean, action
 
 @Composable
 private fun SourceTypeSwitch(selected: SourceType, onChange: (SourceType) -> Unit) {
-    val driveLabel = stringResource(R.string.onboarding_source_drive)
-    val m3uLabel = stringResource(R.string.onboarding_source_m3u)
-    val selectedLabel = if (selected == SourceType.DriveId) driveLabel else m3uLabel
+    val selectedLabel = stringResource(OnboardingText.sourceLabel(selected))
     val description = stringResource(R.string.onboarding_source_description, selectedLabel)
+    // OK moves to the next source type (Drive → M3U URL → Xtream login → Drive);
+    // Left/Right move to the previous/next option without wrapping.
+    val types = SourceType.entries
+    val next = types[(selected.ordinal + 1) % types.size]
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
         Text(stringResource(R.string.onboarding_source_label), style = MaterialTheme.typography.titleSmall, color = UiTokens.OnSurfaceMuted)
         Surface(
-            onClick = { onChange(if (selected == SourceType.DriveId) SourceType.M3uUrl else SourceType.DriveId) },
+            onClick = { onChange(next) },
             modifier = Modifier
+                .onPreviewKeyEvent { event ->
+                    val step = when (event.key) {
+                        Key.DirectionLeft -> -1
+                        Key.DirectionRight -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) {
+                        val target = (selected.ordinal + step).coerceIn(0, types.lastIndex)
+                        if (target != selected.ordinal) onChange(types[target])
+                    }
+                    true
+                }
                 .testTag(OnboardingTags.SOURCE_SWITCH)
                 .semantics(mergeDescendants = true) { contentDescription = description },
             shape = ClickableSurfaceDefaults.shape(TvDimens.Shape),
@@ -253,8 +286,9 @@ private fun SourceTypeSwitch(selected: SourceType, onChange: (SourceType) -> Uni
                 modifier = Modifier.padding(UiTokens.SpaceS),
                 horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
             ) {
-                SegmentLabel(driveLabel, selected == SourceType.DriveId)
-                SegmentLabel(m3uLabel, selected == SourceType.M3uUrl)
+                SourceType.entries.forEach { type ->
+                    SegmentLabel(stringResource(OnboardingText.sourceLabel(type)), selected == type)
+                }
             }
         }
     }
@@ -358,6 +392,60 @@ private fun M3uField(state: OnboardingUiState, actions: OnboardingActions, moveD
         supportingText = stringResource(OnboardingText.m3uHint(state.m3uValidation)),
         supportingColor = if (state.m3uValidation.isValid) UiTokens.Success else UiTokens.OnSurfaceMuted,
     )
+}
+
+@Composable
+private fun XtreamLoginFields(state: OnboardingUiState, actions: OnboardingActions, moveDown: KeyboardActions) {
+    val uriKeyboard = KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Uri,
+        imeAction = ImeAction.Next,
+    )
+    val textKeyboard = uriKeyboard.copy(keyboardType = KeyboardType.Text)
+    Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceM)) {
+        TvTextField(
+            value = state.xtreamLinkText,
+            onValueChange = actions.onXtreamLinkChanged,
+            label = stringResource(R.string.onboarding_xtream_link_label),
+            modifier = Modifier.testTag(OnboardingTags.XTREAM_LINK),
+            keyboardOptions = uriKeyboard,
+            keyboardActions = moveDown,
+            supportingText = stringResource(OnboardingText.xtreamLinkHint(state.xtreamLinkResult)),
+            supportingColor = when (state.xtreamLinkResult) {
+                XtreamLinkResult.Filled -> UiTokens.Success
+                XtreamLinkResult.NotRecognised -> UiTokens.Warning
+                XtreamLinkResult.None -> UiTokens.OnSurfaceMuted
+            },
+        )
+        TvTextField(
+            value = state.xtreamServer,
+            onValueChange = actions.onXtreamServerChanged,
+            label = stringResource(R.string.onboarding_xtream_server_label),
+            modifier = Modifier.testTag(OnboardingTags.XTREAM_SERVER),
+            keyboardOptions = uriKeyboard,
+            keyboardActions = moveDown,
+        )
+        TvTextField(
+            value = state.xtreamUsername,
+            onValueChange = actions.onXtreamUsernameChanged,
+            label = stringResource(R.string.onboarding_xtream_username_label),
+            modifier = Modifier.testTag(OnboardingTags.XTREAM_USERNAME),
+            keyboardOptions = textKeyboard,
+            keyboardActions = moveDown,
+        )
+        // Shown as typed (like the M3U URL field) so it can be checked after D-pad entry.
+        TvTextField(
+            value = state.xtreamPassword,
+            onValueChange = actions.onXtreamPasswordChanged,
+            label = stringResource(R.string.onboarding_xtream_password_label),
+            modifier = Modifier.testTag(OnboardingTags.XTREAM_PASSWORD),
+            keyboardOptions = textKeyboard,
+            keyboardActions = moveDown,
+            supportingText = stringResource(OnboardingText.xtreamHint(state.xtreamValidation)),
+            supportingColor = if (state.xtreamValidation.isValid) UiTokens.Success else UiTokens.OnSurfaceMuted,
+        )
+    }
 }
 
 @Composable

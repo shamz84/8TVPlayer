@@ -353,7 +353,17 @@ class PipelineSteps(
     private suspend fun catalog(playlistId: Long, force: Boolean, previous: Map<PipelineStep, String>): StepResult {
         if (previous[PipelineStep.PLAYLIST] == PlaylistOrchestrator.OUTCOME_FAILED) return skipped(REASON_PLAYLIST_FAILED)
         val playlist = playlistStore.playlist(playlistId) ?: return skipped(REASON_NO_PLAYLIST)
-        if (!playlist.xtreamEnabled) return skipped(CatalogSyncer.REASON_DISABLED)
+        if (!playlist.xtreamEnabled) {
+            // Still refresh the account's status and expiry for Settings (R43); never fails the step.
+            try {
+                catalogSyncer().refreshAccountStatus(playlistId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.w("Could not refresh the account status for playlist $playlistId", e)
+            }
+            return skipped(CatalogSyncer.REASON_DISABLED)
+        }
         if (playlistStore.syncState(playlistId)?.activeGeneration == null) return skipped(REASON_NO_CHANNELS)
         return when (val outcome = catalogSyncer().sync(playlistId, force)) {
             is CatalogSyncOutcome.Failed -> StepResult(outcome.name, outcome.kind, retryable = outcome.retryable)

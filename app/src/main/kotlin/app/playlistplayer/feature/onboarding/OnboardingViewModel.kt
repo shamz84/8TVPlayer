@@ -3,6 +3,7 @@ package app.playlistplayer.feature.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.playlistplayer.core.model.Playlist
+import app.playlistplayer.core.model.XtreamAccount
 import app.playlistplayer.core.sync.epg.EpgOverrideSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,11 +16,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class SourceType { DriveId, M3uUrl }
+enum class SourceType { DriveId, M3uUrl, Xtream }
 
 /** Whether the "Process Xtream account" toggle can be on (R24). */
 enum class XtreamAvailability {
-    /** The M3U URL is Xtream-shaped (`/live/u/p/` or `get.php?username=&password=`). */
+    /** The M3U URL is Xtream-shaped (`/live/u/p/` or `get.php?username=&password=`), or the source is an Xtream login. */
     Available,
 
     /** Drive source (or an M3U URL not yet valid): shape unknown until download; the sync turns it off if needed. */
@@ -48,6 +49,13 @@ data class OnboardingUiState(
     val driveInput: DriveFieldInput = DriveFieldInput.Empty,
     val driveValidation: DriveIdValidation = DriveIdValidation.Empty,
     val m3uValidation: M3uUrlValidation = M3uUrlValidation.Empty,
+    /** Xtream login form (U24). The password is held only in memory until submitted. */
+    val xtreamLinkText: String = "",
+    val xtreamLinkResult: XtreamLinkResult = XtreamLinkResult.None,
+    val xtreamServer: String = "",
+    val xtreamUsername: String = "",
+    val xtreamPassword: String = "",
+    val xtreamValidation: XtreamLoginValidation = XtreamLoginValidation.Empty,
     /** The user's toggle choice; the effective value is [xtreamEnabled]. */
     val xtreamRequested: Boolean = true,
     val xtreamAvailability: XtreamAvailability = XtreamAvailability.UnknownUntilDownload,
@@ -80,6 +88,7 @@ data class OnboardingUiState(
         get() = when (sourceType) {
             SourceType.DriveId -> driveValidation.isValid
             SourceType.M3uUrl -> m3uValidation.isValid
+            SourceType.Xtream -> xtreamValidation.isValid
         }
 
     val canSubmit: Boolean get() = phase == OnboardingPhase.Form && isSourceValid
@@ -98,10 +107,13 @@ data class OnboardingUiState(
             ?.takeIf { driveValidation.isValid }
             ?.let { SourceInput.DriveId(it.id, it.resourceKey) }
         SourceType.M3uUrl -> m3uText.trim().takeIf { m3uValidation.isValid }?.let { SourceInput.M3uUrl(it) }
+        SourceType.Xtream -> XtreamLoginRules.parseServer(xtreamServer)?.takeIf { xtreamValidation.isValid }?.let { server ->
+            SourceInput.Xtream(XtreamAccount(server.scheme, server.host, server.port, xtreamUsername.trim(), xtreamPassword))
+        }
     }
 
     override fun toString(): String =
-        "OnboardingUiState(sourceType=$sourceType, driveValidation=$driveValidation, m3uValidation=$m3uValidation, " +
+        "OnboardingUiState(sourceType=$sourceType, driveValidation=$driveValidation, m3uValidation=$m3uValidation, xtreamValidation=$xtreamValidation, " +
             "xtreamEnabled=$xtreamEnabled, phase=$phase, stages=$stages, error=$error, playlistId=$playlistId)"
 }
 
@@ -120,11 +132,14 @@ internal fun initialStages(xtreamEnabled: Boolean): Map<OnboardingStage, StageSt
  *
  * @param isXtreamShaped whether an M3U URL has an Xtream shape; the wiring passes
  *   `{ AccountExtractor.fromUrl(it) != null }` from `:core:parsing`.
+ * @param parseXtreamLink the account named by a pasted provider link, or null; the wiring passes
+ *   `AccountExtractor::fromUrl`.
  */
 class OnboardingViewModel(
     private val onboarder: PlaylistOnboarder,
     private val isXtreamShaped: (String) -> Boolean,
     externalScope: CoroutineScope? = null,
+    private val parseXtreamLink: (String) -> XtreamAccount? = { null },
 ) : ViewModel() {
 
     private val scope: CoroutineScope = externalScope ?: viewModelScope
@@ -155,6 +170,42 @@ class OnboardingViewModel(
         if (_state.value.phase != OnboardingPhase.Form) return
         _state.update { withAvailability(it.copy(m3uText = text, m3uValidation = M3uUrlRules.validate(text), error = null)) }
     }
+
+    /** "Paste a link": an Xtream-shaped link fills server, username and password (still editable). */
+    fun onXtreamLinkChanged(text: String) {
+        if (_state.value.phase != OnboardingPhase.Form) return
+        val account = text.trim().takeIf { it.isNotEmpty() }?.let(parseXtreamLink)
+        _state.update {
+            when {
+                text.isBlank() -> it.copy(xtreamLinkText = text, xtreamLinkResult = XtreamLinkResult.None, error = null)
+                account == null -> it.copy(xtreamLinkText = text, xtreamLinkResult = XtreamLinkResult.NotRecognised, error = null)
+                else -> withXtreamValidation(
+                    it.copy(
+                        xtreamLinkText = text,
+                        xtreamLinkResult = XtreamLinkResult.Filled,
+                        xtreamServer = XtreamLoginRules.formatServer(account.scheme, account.host, account.port),
+                        xtreamUsername = account.username,
+                        xtreamPassword = account.password,
+                        error = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun onXtreamServerChanged(text: String) = editXtream { it.copy(xtreamServer = text) }
+
+    fun onXtreamUsernameChanged(text: String) = editXtream { it.copy(xtreamUsername = text) }
+
+    fun onXtreamPasswordChanged(text: String) = editXtream { it.copy(xtreamPassword = text) }
+
+    private fun editXtream(change: (OnboardingUiState) -> OnboardingUiState) {
+        if (_state.value.phase != OnboardingPhase.Form) return
+        _state.update { withXtreamValidation(change(it).copy(error = null)) }
+    }
+
+    private fun withXtreamValidation(s: OnboardingUiState): OnboardingUiState =
+        s.copy(xtreamValidation = XtreamLoginRules.validate(s.xtreamServer, s.xtreamUsername, s.xtreamPassword))
 
     fun onXtreamToggled(enabled: Boolean) {
         if (!_state.value.xtreamToggleEnabled) return
@@ -240,6 +291,8 @@ class OnboardingViewModel(
     private fun withAvailability(s: OnboardingUiState): OnboardingUiState {
         val availability = when (s.sourceType) {
             SourceType.DriveId -> XtreamAvailability.UnknownUntilDownload
+            // The account is entered directly, so on-demand is always possible.
+            SourceType.Xtream -> XtreamAvailability.Available
             SourceType.M3uUrl -> when {
                 !s.m3uValidation.isValid -> XtreamAvailability.UnknownUntilDownload
                 isXtreamShaped(s.m3uText.trim()) -> XtreamAvailability.Available

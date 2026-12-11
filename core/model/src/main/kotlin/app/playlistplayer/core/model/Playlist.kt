@@ -1,7 +1,7 @@
 package app.playlistplayer.core.model
 
 /** Where a playlist's M3U comes from. The source reference itself is a secret held in SecureStore. */
-enum class PlaylistSourceType { DRIVE, M3U_URL }
+enum class PlaylistSourceType { DRIVE, M3U_URL, XTREAM }
 
 /**
  * Top-level scope for all data. Every group, channel, title, programme, favourite and progress
@@ -35,5 +35,11 @@ sealed interface SourceReference {
     data class M3uUrl(val url: String) : SourceReference {
         override val type: PlaylistSourceType get() = PlaylistSourceType.M3U_URL
         override fun toString(): String = "SourceReference.M3uUrl(url=***)"
+    }
+
+    /** Xtream login details entered by the user (U24); the live list comes from the player API. */
+    data class Xtream(val account: XtreamAccount) : SourceReference {
+        override val type: PlaylistSourceType get() = PlaylistSourceType.XTREAM
+        override fun toString(): String = "SourceReference.Xtream(account=***)"
     }
 }

@@ -170,7 +170,12 @@ on launch and every 15 minutes, and refreshes any guide older than the chosen in
 ## First run
 
 1. Open the app. On Fire TV the side rail is used; on phones the bottom navigation.
-2. Add a playlist: choose a name, then enter the Drive file ID (or a pasted share link), or an M3U URL. Your operator provides the ID; see the setup guide.
+2. Add a playlist: choose a name, then pick the source (on TV, Left/Right on the Source row moves between options; OK cycles):
+   - **Drive file ID** (default): the ID or a pasted share link. Your operator provides it; see the setup guide.
+   - **M3U URL**: a full playlist address.
+   - **Xtream login**: paste a provider link (`get.php`, `player_api.php` or a stream link) to fill Server, Username and Password, or type them in. The server can be `host`, `host:port` or `http(s)://host:port`. Channels are read from the provider's player API, so the provider's full group list appears (the Drive pipeline's group filtering does not apply).
+
+   The **Process Xtream account** switch decides whether Movies, TV Shows, the guide and catch-up are loaded too; off loads live channels only. With it off, Settings still shows the account's status, expiry date and connections when the playlist has an Xtream account.
 3. Wait for the first import to finish (playlist, then catalog and guide). It runs in the background.
 4. Open Live and pick a channel. Optionally set a parental PIN in Settings.
 

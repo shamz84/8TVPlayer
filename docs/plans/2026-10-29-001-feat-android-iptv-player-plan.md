@@ -96,6 +96,9 @@ Users may also hold more than one provider or playlist. They need to add them si
 - R38. Changing channel shows the channel info overlay immediately instead of a loading spinner; buffering is indicated subtly.
 - R39. While watching live, one key/button jumps back to the previously viewed channel (TiviMate-style "last channel" shortcut).
 - R40. All on-demand playback (movies and episodes) offers audio-language and subtitle selection from the stream's tracks.
+- R41. A playlist can also be added from Xtream login details (server, username, password), typed in or filled from a pasted provider link. The Google Drive file ID stays the default source.
+- R42. An Xtream login playlist offers the same choice as R24: whether to load on-demand (Movies, TV Shows) with the guide and catch-up, or live channels only.
+- R43. A playlist whose Xtream account is known shows its account details (status, expiry date, connections) in Settings even when on-demand processing is off (R24), for Drive, M3U URL and Xtream login sources.
 
 ---
 
@@ -995,6 +998,62 @@ Historical planning direction: start with U19 to inform U20. U20–U23 were subs
 
 **Verification:** A multi-language movie lets the user switch audio and subtitles on Fire TV and phone.
 
+### U24. Xtream login as a playlist source
+
+**Goal:** Let users with Xtream login details (no Drive file, no M3U file) add their playlist, and choose whether on-demand is loaded.
+
+**Requirements:** R41, R42 (extends R23, R24)
+
+**Dependencies:** U15 (multiple playlists, M3U URL source), Xtream client (`XtreamClient`), U9 onboarding.
+
+**Decisions:**
+- **Third source type, Drive stays default.** The source selector becomes Drive file ID (default) / M3U URL / Xtream login, on TV and phone, for first run and "Add playlist".
+- **Fill from a link or type manually.** An optional "Paste a link" field reads any Xtream-shaped URL (`get.php?username=&password=`, `player_api.php?username=&password=`, or a stream URL `/live/<user>/<pass>/<id>.ts`) with the existing `XtreamUrl` parser and fills Server (scheme, host, port), Username and Password. The fields stay editable; a link that is not Xtream-shaped shows a hint and fills nothing. Server accepts `host`, `host:port` or a full `http(s)://host:port` address (defaults `http`, port 80/443).
+- **Channels come from the Xtream API, not `get.php`.** Many providers block or throttle `get.php` (this repo's own pipeline converts from `player_api.php` for that reason). A new `XtreamApiSource` (`PlaylistSource`) reads `get_live_categories` + `get_live_streams` and renders an M3U stream (group = category name in provider order, `tvg-id`, `tvg-name`, `tvg-logo`, catch-up attributes, stream URL `/live/<user>/<pass>/<stream_id>.ts`) into the existing parser, so `PlaylistSyncer`, generations, versions, favourites and search are reused unchanged. Its `SourceVersion` is a content hash, so unchanged lists skip the rewrite.
+- **Check the login before syncing.** `accountInfo` runs first: auth 0 or `status != Active` → `AccountExpired`; 401/403 → a new "username or password not accepted" error; unreachable → `Network`.
+- **On-demand choice (single switch, confirmed by the user 2026-12-11).** The existing toggle (R24) is shown and always available for Xtream login (the account is known, so no "unavailable" or auto-off state). Off loads live channels only; Catalog and Guide are skipped, as today.
+- **Storage and secrets.** `SourceReference.Xtream(account)` / `PlaylistSourceType.XTREAM`, stored encrypted in `SecureStore` like the M3U URL; the account is also stored as the playlist's Xtream account. Phone password field masked with Show/Hide; TV shows it as typed for D-pad read-back; `toString` redacts; nothing logged.
+- **No curation.** The Drive pipeline's group filtering and UK overrides do not apply; the user gets the provider's full group list and hides groups in the app.
+
+**Files (expected):** `core/model/.../Playlist.kt` (source type), `core/network/.../source/XtreamApiSource.kt` (new) and `PlaylistSourceFactory.kt`, `core/parsing/.../XtreamUrl` (accept `player_api.php`), `core/sync/.../PlaylistSyncer.kt` (account from the reference), `app/.../feature/onboarding/` (`SourceInput.Xtream`, `XtreamLoginRules`, view model state, text), `app/.../ui/tv/onboarding/OnboardingScreen.kt`, `app/.../ui/mobile/onboarding/MobileOnboardingScreen.kt`, strings, Room/`SecureStore` mapping for the new type.
+
+**Test scenarios:**
+- Link parsing: `get.php`, `player_api.php` and `/live/u/p/1.ts` links fill server/user/password; `https` and explicit ports kept; a non-Xtream link fills nothing and shows the hint; manual edits after filling win.
+- Field validation: blank server/user/password block Add; bad server text (spaces, no host) rejected.
+- `XtreamApiSource`: categories + streams render the expected M3U (group order, attributes, URLs); unknown category → "Uncategorised"; same content → `Unchanged`; auth 0 → `AccountExpired`; HTTP 401/403 → login refused; network failure → `Network`.
+- Onboarding: Xtream login with toggle off → Catalog/Guide `Skipped`; on → all stages run; Drive remains the initial source type.
+- Secrets: `SourceInput.Xtream`, `SourceReference.Xtream` and UI state `toString` never show user, password or host.
+
+**Verification:** On a Fire Stick, add a playlist by pasting a provider link and by typing the details; live channels play; with the toggle on, Movies, TV Shows, the guide and catch-up load; with it off, only live channels appear.
+
+### U25. Account expiry shown when on-demand is off
+
+**Goal:** A user who loads a Drive (or M3U URL / Xtream login) playlist with on-demand off still sees when the provider account expires.
+
+**Requirements:** R43
+
+**Dependencies:** U15 (playlist sync, Settings playlist summary), U24 for the Xtream login source.
+
+**Current behaviour (checked in code):** the playlist sync stores the Xtream account derived from the channel URLs whether or not Xtream processing is on (`PlaylistSyncer.storeAccount`). Account details (`player_api.php` without an action: status, `exp_date`, max/active connections) are fetched only by `CatalogSyncer`, which is skipped when Xtream is off, and `PlaylistRepository.build` drops them when `xtreamEnabled` is false. So Settings shows no account lines for these playlists.
+
+**Decisions:**
+- **Account check without the catalog.** When Xtream is off but an account is stored, run only the account-info call (one small request) in the pipeline's catalog step (after each playlist refresh, including the periodic one) and after onboarding. Store the result in the existing account table; no Movies/TV Shows, guide or catch-up data is fetched.
+- **Show regardless of the toggle.** `PlaylistRepository` keeps account details whenever they exist; `SettingsText.account` shows status, "Expires <date>" (or "No expiry") and connections. The "empty when Xtream is off" rule goes.
+- **No account, no lines.** A playlist whose URLs are not Xtream-shaped has no account, so nothing is shown (as today).
+- **Failures are quiet.** A failed check keeps the last known details with their date; auth 0 or an expired status shows "Account expired", as for Xtream-on playlists.
+- **Not in scope:** expiry reminders or banners before the date (possible follow-up).
+
+**Files (expected):** `core/sync/.../catalog/CatalogSyncer.kt` (extract the account-info step) or a small `AccountInfoRefresher`, the sync scheduling that runs after a playlist sync, `app/.../feature/playlists/PlaylistRepository.kt`, `app/.../feature/settings/SettingsText.kt`.
+
+**Test scenarios:**
+- Xtream off, account stored: after a playlist sync the account info is fetched once and the catalog is not; Settings lists status, expiry and connections.
+- Xtream off, no account (non-Xtream playlist): no request, no account lines.
+- Xtream off: the pipeline catalog step makes the account request and skips the catalog; onboarding with the switch off makes one account request.
+- Check fails: last known details stay; auth 0 → "Account expired".
+- Xtream on: unchanged (details still come from the catalog sync).
+
+**Verification:** On a Fire Stick with a Drive playlist and on-demand off, Settings → the playlist shows the account's expiry date.
+
 ---
 
 ## Session addendum — 8TV Player refinements (2026-11-11)
@@ -1113,6 +1172,12 @@ This addendum records work requested after the original units. **Implemented** m
 - **Release 0.2.4 / code 15:** installed on `.226`, `.96` and `.90`; `.169` still on 0.2.2. The APK is now named `8player-release.apk` (`base.archivesName`).
 - **Guide:** double-Left to return to now is removed (unreliable on the remote). Back returns the guide to the current time when browsing away from it; at now, Back opens the groups panel.
 - **Catch-up resume:** reopening a catch-up programme continues from where it was left (saved every 10 s, on pause and on exit; kept 8 days, per TV). Not shared through watch sync: catch-up is only available for a few days, so a per-device position is enough.
+
+## Session addendum — Xtream login source planned (2026-12-11)
+
+- **Requested:** users with Xtream login details can add their playlist (U24, R41–R42). They can paste a provider link to fill the server, username and password, or type them; they still choose whether on-demand is loaded. Google Drive file ID stays the default source.
+- **Also requested:** a Drive playlist with on-demand off should still show the account expiry (U25, R43). Today expiry comes only from the catalog sync, which is skipped when on-demand is off.
+- **Status:** implemented; released in 0.2.5 (code 16), installed on `.226` and `.96`, not yet device-tested. Deviations from the plan: the TV password field shows the text as typed (D-pad read-back, as for the M3U URL field), the phone masks it with Show/Hide; the account check for on-demand-off playlists runs after each playlist refresh and after onboarding, not on opening Settings (the periodic refresh keeps it current).
 
 ---
 

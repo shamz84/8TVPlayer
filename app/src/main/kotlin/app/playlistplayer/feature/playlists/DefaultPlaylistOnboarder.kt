@@ -57,6 +57,8 @@ class DefaultPlaylistOnboarder(
     private val scope: CoroutineScope,
     private val logger: RedactingLogger = RedactingLogger.NONE,
     private val saveEpgOverride: suspend (playlistId: Long, url: String) -> Unit = { _, _ -> },
+    /** Fetches only the account status and expiry when Xtream processing is off (R43). */
+    private val refreshAccountStatus: suspend (playlistId: Long) -> Unit = {},
 ) : PlaylistOnboarder {
 
     private val updates = MutableSharedFlow<OnboardingProgress>(extraBufferCapacity = 64)
@@ -117,6 +119,17 @@ class DefaultPlaylistOnboarder(
         emit(OnboardingStage.Channels, StageStatus.Done, channelCount)
 
         val effectiveXtream = playlistStore.playlist(playlistId)?.xtreamEnabled == true
+        if (!effectiveXtream) {
+            scope.launch {
+                try {
+                    refreshAccountStatus(playlistId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.w("Could not refresh the account status for playlist $playlistId", e)
+                }
+            }
+        }
         if (!effectiveXtream && epgOverrideUrl == null) {
             emit(OnboardingStage.Catalog, StageStatus.Skipped)
             emit(OnboardingStage.Guide, StageStatus.Skipped)
@@ -189,7 +202,9 @@ class DefaultPlaylistOnboarder(
             SourceError.KIND_NETWORK -> OnboardingError.Network
             SourceError.KIND_UNAUTHORIZED ->
                 // A get.php URL refused means the provider account itself (expired or wrong credentials).
-                if (reference is SourceReference.M3uUrl && M3uUrlSource.accountFromUrl(reference.url) != null) {
+                if (reference is SourceReference.Xtream ||
+                    (reference is SourceReference.M3uUrl && M3uUrlSource.accountFromUrl(reference.url) != null)
+                ) {
                     OnboardingError.AccountExpired
                 } else {
                     OnboardingError.NotShared

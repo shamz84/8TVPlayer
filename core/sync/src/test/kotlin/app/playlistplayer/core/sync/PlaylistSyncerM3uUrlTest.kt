@@ -48,6 +48,7 @@ class PlaylistSyncerM3uUrlTest {
             when (reference) {
                 is SourceReference.Drive -> drive
                 is SourceReference.M3uUrl -> M3uUrlSource(http, reference, Dispatchers.IO)
+                is SourceReference.Xtream -> error("not used in these tests")
             }
         }
         syncer = h.syncer(factory)

@@ -1,5 +1,6 @@
 package app.playlistplayer.feature.onboarding
 
+import app.playlistplayer.core.model.XtreamAccount
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -16,6 +17,11 @@ sealed interface SourceInput {
     /** A plain http(s) M3U URL; it may embed account credentials. */
     data class M3uUrl(val url: String) : SourceInput {
         override fun toString(): String = "SourceInput.M3uUrl(url=***)"
+    }
+
+    /** Xtream login details (U24); the live list comes from the provider's player API. */
+    data class Xtream(val account: XtreamAccount) : SourceInput {
+        override fun toString(): String = "SourceInput.Xtream(account=***)"
     }
 }
 

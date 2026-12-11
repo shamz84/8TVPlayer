@@ -205,7 +205,7 @@ class PlaylistRepository(
             hasChannels -> SyncHealth.Ok
             else -> SyncHealth.NeverSynced
         }
-        val account = s.account?.takeIf { playlist.xtreamEnabled }?.let {
+        val account = s.account?.let {
             AccountSummary(it.status, it.isActive, it.expDate, it.maxConnections, it.activeCons, it.updatedAt)
         }
         return PlaylistSummary(
@@ -224,7 +224,7 @@ class PlaylistRepository(
             warning = sync?.lastWarning,
             catalogFailureKind = s.catalog?.lastFailureKind?.takeIf { playlist.xtreamEnabled },
             guideFailureKind = s.epg?.lastErrorKind,
-            accountExpired = playlist.xtreamEnabled && s.catalog?.accountExpired == true,
+            accountExpired = if (playlist.xtreamEnabled) s.catalog?.accountExpired == true else s.account?.isActive == false,
             account = account,
             counts = StorageCounts(
                 groups = if (hasChannels) sync.groupCount else 0,
@@ -249,6 +249,7 @@ class PlaylistRepository(
         if (secureStore.account(playlistId) == null) return false
         val source = secureStore.sourceReference(playlistId)
         if (source is SourceReference.M3uUrl && M3uUrlSource.accountFromUrl(source.url) != null) return true
+        if (source is SourceReference.Xtream) return true
         val (playable, xtream) = playlistStore.playableChannelCounts(playlistId)
         return playable > 0 && xtream * 2 > playable
     }
@@ -380,6 +381,7 @@ internal sealed interface SourceCheck {
 internal fun SourceInput.toReference(): SourceCheck = when (this) {
     is SourceInput.DriveId ->
         if (id.isBlank()) SourceCheck.Invalid(InvalidReason.BlankDriveId) else SourceCheck.Valid(SourceReference.Drive(id.trim(), resourceKey?.trim()))
+    is SourceInput.Xtream -> SourceCheck.Valid(SourceReference.Xtream(account.copy(username = account.username.trim())))
     is SourceInput.M3uUrl -> {
         val trimmed = url.trim()
         if (!M3uUrlSource.isValidUrl(trimmed)) SourceCheck.Invalid(InvalidReason.InvalidUrl) else SourceCheck.Valid(SourceReference.M3uUrl(trimmed))

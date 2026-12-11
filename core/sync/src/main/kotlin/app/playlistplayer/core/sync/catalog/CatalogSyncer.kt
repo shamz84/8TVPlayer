@@ -93,6 +93,44 @@ class CatalogSyncer(
     suspend fun sync(playlistId: Long, force: Boolean = false): CatalogSyncOutcome =
         gate.run("catalog-sync") { mutex.withLock { syncLocked(playlistId, force) } }
 
+    /**
+     * Fetches only the account details (status, expiry, connections) for a playlist whose Xtream
+     * processing is off, so Settings can still show them (R43). No catalog is written. Returns
+     * false when there is no stored account or the request failed (the last details are kept).
+     */
+    suspend fun refreshAccountStatus(playlistId: Long): Boolean {
+        val account = accounts(playlistId) ?: return false
+        val now = clock()
+        return try {
+            catalogStore.putAccountStatus(client.accountInfo(account).toAccountStatusEntity(playlistId, now))
+            true
+        } catch (e: XtreamException.Http) {
+            if (e.isAuthFailure) markAuthFailed(playlistId, now)
+            false
+        } catch (e: XtreamException) {
+            if (e is XtreamException.AuthFailed) markAuthFailed(playlistId, now)
+            false
+        }
+    }
+
+    private suspend fun markAuthFailed(playlistId: Long, now: Long) {
+        val previous = catalogStore.accountStatus(playlistId)
+        catalogStore.putAccountStatus(
+            AccountStatusEntity(
+                playlistId = playlistId,
+                status = AccountStatusEntity.STATUS_AUTH_FAILED,
+                isActive = false,
+                expDate = previous?.expDate,
+                maxConnections = previous?.maxConnections,
+                activeCons = null,
+                allowedFormats = previous?.allowedFormats.orEmpty(),
+                serverTimezone = previous?.serverTimezone,
+                isTrial = previous?.isTrial,
+                updatedAt = now,
+            ),
+        )
+    }
+
     private suspend fun syncLocked(playlistId: Long, force: Boolean): CatalogSyncOutcome {
         val playlist = playlistStore.playlist(playlistId)
             ?: return CatalogSyncOutcome.Failed(KIND_NO_PLAYLIST, "Playlist $playlistId does not exist", retryable = false)

@@ -52,6 +52,14 @@ class SecureStore(
                 put("type", "M3U_URL")
                 put("url", reference.url)
             }
+            is SourceReference.Xtream -> buildJsonObject {
+                put("type", "XTREAM")
+                put("scheme", reference.account.scheme)
+                put("host", reference.account.host)
+                reference.account.port?.let { put("port", it) }
+                put("username", reference.account.username)
+                put("password", reference.account.password)
+            }
         }
         putString(sourceKey(playlistId), json.toString())
     }
@@ -61,6 +69,17 @@ class SecureStore(
         return when (obj.string("type")) {
             "DRIVE" -> obj.string("fileId")?.let { SourceReference.Drive(it, obj.string("resourceKey")) }
             "M3U_URL" -> obj.string("url")?.let { SourceReference.M3uUrl(it) }
+            "XTREAM" -> {
+                val scheme = obj.string("scheme")
+                val host = obj.string("host")
+                val username = obj.string("username")
+                val password = obj.string("password")
+                if (scheme == null || host == null || username == null || password == null) {
+                    null
+                } else {
+                    SourceReference.Xtream(XtreamAccount(scheme, host, (obj["port"] as? JsonPrimitive)?.intOrNull, username, password))
+                }
+            }
             else -> null
         }
     }

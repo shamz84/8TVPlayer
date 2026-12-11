@@ -157,6 +157,7 @@ class PlaylistTestEnv(tempDir: File) {
             when (reference) {
                 is SourceReference.Drive -> drives.getOrPut(reference.fileId) { FakeDriveSource(Playlists.xtream(9, "xtream.example.invalid:8080")) }
                 is SourceReference.M3uUrl -> M3uUrlSource(http, reference, Dispatchers.IO)
+                is SourceReference.Xtream -> error("not used in these tests")
             }
         },
         clock = { now },

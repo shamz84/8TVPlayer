@@ -147,3 +147,75 @@ object M3uUrlRules {
         return if (host.isNullOrBlank()) M3uUrlValidation.Malformed else M3uUrlValidation.Valid
     }
 }
+
+/** Validation of the Xtream login form (U24). */
+enum class XtreamLoginValidation {
+    /** Nothing entered yet. */
+    Empty,
+
+    /** The server is not `host`, `host:port` or `http(s)://host[:port]`. */
+    InvalidServer,
+    MissingServer,
+    MissingUsername,
+    MissingPassword,
+    Valid,
+    ;
+
+    val isValid: Boolean get() = this == Valid
+}
+
+/** What the "Paste a link" field did with the last text entered. */
+enum class XtreamLinkResult { None, Filled, NotRecognised }
+
+/** The server part of an Xtream login: scheme, host and optional non-default port. */
+data class XtreamServer(val scheme: String, val host: String, val port: Int?) {
+    override fun toString(): String = "XtreamServer(scheme=$scheme, host=***, port=***)"
+}
+
+object XtreamLoginRules {
+    private val HOST = Regex("""^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$|^\[[0-9A-Fa-f:.]+]$""")
+
+    /**
+     * Reads `host`, `host:port` or `http(s)://host[:port][/path]` (the path is ignored). The
+     * scheme defaults to http; a port equal to the scheme's default is dropped. Null when invalid.
+     */
+    fun parseServer(raw: String): XtreamServer? {
+        var text = raw.trim()
+        if (text.isEmpty() || text.any { it.isWhitespace() }) return null
+        var scheme = "http"
+        if ("://" in text) {
+            scheme = text.substringBefore("://").lowercase()
+            if (scheme != "http" && scheme != "https") return null
+            text = text.substringAfter("://")
+        }
+        val authority = text.substringBefore('/').substringBefore('?').substringBefore('#').substringAfter('@')
+        if (authority.isEmpty()) return null
+        val bracketEnd = authority.indexOf(']')
+        val colon = if (bracketEnd >= 0) authority.indexOf(':', bracketEnd) else authority.lastIndexOf(':')
+        val host = if (colon >= 0) authority.substring(0, colon) else authority
+        val portText = if (colon >= 0) authority.substring(colon + 1) else null
+        if (!HOST.matches(host)) return null
+        val port = when {
+            portText == null -> null
+            portText.isEmpty() -> return null
+            else -> portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        }?.takeUnless { (scheme == "http" && it == 80) || (scheme == "https" && it == 443) }
+        return XtreamServer(scheme, host, port)
+    }
+
+    /** `scheme://host[:port]` for showing a filled-in server in the field. */
+    fun formatServer(scheme: String, host: String, port: Int?): String =
+        buildString {
+            append(scheme).append("://").append(host)
+            if (port != null) append(':').append(port)
+        }
+
+    fun validate(server: String, username: String, password: String): XtreamLoginValidation = when {
+        server.isBlank() && username.isBlank() && password.isEmpty() -> XtreamLoginValidation.Empty
+        server.isBlank() -> XtreamLoginValidation.MissingServer
+        parseServer(server) == null -> XtreamLoginValidation.InvalidServer
+        username.isBlank() -> XtreamLoginValidation.MissingUsername
+        password.isEmpty() -> XtreamLoginValidation.MissingPassword
+        else -> XtreamLoginValidation.Valid
+    }
+}
