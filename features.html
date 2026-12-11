@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Key features and how to use them · 8TV Player</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1f24; --muted: #57606a; --link: #0b57d0; --rule: #d0d7de; --chip: #eef1f4; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f141a; --fg: #e6edf3; --muted: #9da7b3; --link: #8ab4f8; --rule: #30363d; --chip: #1c232b; } }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0 16px; }
+  main { max-width: 760px; margin: 40px auto 64px; }
+  h1 { font-size: 2rem; margin-bottom: 0.2rem; }
+  h2 { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+  h3 { margin-bottom: 0.3rem; }
+  p.lead { color: var(--muted); margin-top: 0; }
+  a { color: var(--link); }
+  kbd { background: var(--chip); border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; font: 0.9em system-ui, sans-serif; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; margin: 0.6rem 0 1rem; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+  th { color: var(--muted); font-weight: 600; }
+  nav ul { columns: 2; padding-left: 1.2rem; }
+  .note { color: var(--muted); font-size: 0.95rem; }
+</style>
+</head>
+<body>
+<main>
+<p><a href="index.html">← 8TV Player</a></p>
+<h1>Key features and how to use them</h1>
+<p class="lead">A quick guide for Fire TV (remote) and Android phones (touch).</p>
+
+<nav>
+<ul>
+  <li><a href="#add-playlist">Adding a playlist</a></li>
+  <li><a href="#live-tv">Live TV and the guide</a></li>
+  <li><a href="#catch-up">Catch-up and restart</a></li>
+  <li><a href="#on-demand">Movies and TV Shows</a></li>
+  <li><a href="#playback">While watching</a></li>
+  <li><a href="#search">Search, favourites, continue watching</a></li>
+  <li><a href="#watch-sync">Watch sync between TVs</a></li>
+  <li><a href="#settings">Settings and parental PIN</a></li>
+  <li><a href="#remote">Remote control cheat sheet</a></li>
+</ul>
+</nav>
+
+<h2 id="add-playlist">Adding a playlist</h2>
+<p>The app plays only the playlists you add. On first start it asks for one; add more later from <strong>Settings → Playlists → Add playlist</strong>.</p>
+<ol>
+  <li><strong>Name</strong> the playlist.</li>
+  <li><strong>Choose the source.</strong> On TV, highlight the Source row and press <kbd>←</kbd> / <kbd>→</kbd> (or <kbd>OK</kbd> to cycle). On a phone, tap the option.
+    <ul>
+      <li><strong>Drive file ID</strong> (default) — the ID or share link your playlist provider gave you.</li>
+      <li><strong>M3U URL</strong> — a full playlist address.</li>
+      <li><strong>Xtream login</strong> — paste a provider link to fill in Server, Username and Password automatically, or type them in. The server can be <code>host</code>, <code>host:port</code> or <code>http(s)://host:port</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Process Xtream account</strong> — turn on to load Movies, TV Shows, the TV guide and catch-up as well as live channels. Turn off for live channels only; Settings still shows the account's status and expiry date.</li>
+  <li>Press <strong>Continue</strong>. Channels appear first; films, series and the guide keep loading in the background.</li>
+</ol>
+<p class="note">Your login details are stored encrypted on the device. Playlists refresh automatically (every 2–12 hours, set in Settings).</p>
+
+<h2 id="live-tv">Live TV and the guide</h2>
+<p>The app opens on <strong>Live TV</strong>: programme details and a live preview at the top, the guide below.</p>
+<ul>
+  <li>Move through channels with <kbd>↑</kbd> / <kbd>↓</kbd> and through programmes with <kbd>←</kbd> / <kbd>→</kbd>.</li>
+  <li><kbd>←</kbd> on the channel column opens the <strong>categories</strong> panel. Hidden categories can be set in Settings.</li>
+  <li><kbd>OK</kbd> on a channel plays it full screen. <kbd>Info</kbd> or holding <kbd>OK</kbd> shows programme details.</li>
+  <li><kbd>Menu</kbd> opens <strong>Recent channels</strong> (and <strong>Playlist order</strong> if you have more than one playlist).</li>
+  <li><kbd>Back</kbd> while browsing another day or time jumps the guide back to <strong>now</strong>. At now, <kbd>Back</kbd> opens the categories.</li>
+  <li>The last-channel button (on remotes that have one) flips to the previous channel. The app also reopens the last channel you watched when you start it.</li>
+  <li>Hold <kbd>Back</kbd> to exit the app.</li>
+</ul>
+<p class="note">The guide refreshes every 12 hours by default (6–48 hours in Settings → App). You can also set your own guide address in Settings.</p>
+
+<h2 id="catch-up">Catch-up and restart</h2>
+<p>Channels with an archive show past programmes in the guide.</p>
+<ul>
+  <li>Scroll back in the guide and press <kbd>OK</kbd> on a finished programme to watch it.</li>
+  <li>For a programme that is on now, <kbd>OK</kbd> offers <strong>Watch live</strong> or <strong>Restart</strong> from the beginning.</li>
+  <li>Catch-up remembers where you stopped: reopen the same programme and it carries on from there.</li>
+  <li>Seek with <kbd>←</kbd> / <kbd>→</kbd> or the rewind / fast-forward buttons.</li>
+</ul>
+
+<h2 id="on-demand">Movies and TV Shows</h2>
+<p>Available when <strong>Process Xtream account</strong> is on.</p>
+<ul>
+  <li>The same film or show in different languages and qualities is grouped into <strong>one title</strong>. The best quality is picked by default (4K, then HD, then SD).</li>
+  <li>Open <strong>Versions &amp; filters</strong> on a title to pick another language or quality. Your choice is remembered.</li>
+  <li>Each section has <strong>Trending</strong>, <strong>Continue watching</strong> and the full list, sorted by Recently added, A–Z or Release year.</li>
+  <li>Series show season tabs first, then episodes. The next episode is offered when one ends.</li>
+  <li>On TV, <kbd>Menu</kbd> on an episode marks it watched or unwatched or resets its progress. <kbd>Menu</kbd> on a Continue watching card removes it from the row.</li>
+</ul>
+
+<h2 id="playback">While watching</h2>
+<ul>
+  <li><strong>Audio and subtitles:</strong> on TV press <kbd>↑</kbd> or <kbd>Menu</kbd> during a film or episode for <strong>Picture / Audio / Subtitles</strong>. Your choice becomes the default for next time.</li>
+  <li><strong>Picture format:</strong> Normal, Full, 4:3, 16:9, 2.35:1 or Zoom, from the same menu (phone: the ⛶ button).</li>
+  <li><strong>Skip intro / recap / credits:</strong> when a skip prompt appears, press <kbd>OK</kbd> (phone: tap the button).</li>
+  <li><strong>4K and HDR</strong> streams play at the TV's best supported output. Live channels reconnect automatically if a stream stalls, switching to another copy of the channel if one exists.</li>
+  <li>Optional: an on-screen clock and live video information (resolution and frame rate), in Settings → Playback.</li>
+</ul>
+
+<h2 id="search">Search, favourites and continue watching</h2>
+<ul>
+  <li><strong>Search</strong> finds channels, films and shows across your playlists.</li>
+  <li>Add channels, films and shows to <strong>Favourites</strong> for quick access.</li>
+  <li><strong>Continue watching</strong> on Home, Movies and TV Shows picks up where you left off, with an <strong>Up next</strong> card for the following episode.</li>
+</ul>
+
+<h2 id="watch-sync">Watch sync between TVs</h2>
+<p>Optional. Shares watched status, resume points, favourite films and shows, and version picks between TVs signed in to the same Google account.</p>
+<ol>
+  <li>In <strong>Settings</strong>, choose <strong>Set up watch sync</strong> and sign in with Google.</li>
+  <li>Sign in with the same account on each TV.</li>
+</ol>
+<p class="note">The app uses only a small "8TV Player" folder in that Google Drive. See the <a href="privacy.html">privacy policy</a>.</p>
+
+<h2 id="settings">Settings and parental PIN</h2>
+<ul>
+  <li><strong>Playlists:</strong> add, remove, reorder and refresh; account status and expiry.</li>
+  <li><strong>Guide:</strong> use the provider's guide, or set your own guide (XMLTV) address and test it.</li>
+  <li><strong>Parental PIN:</strong> 4 to 8 digits. Locks hidden categories and is needed to remove a playlist.</li>
+  <li><strong>Playback:</strong> preferred audio language, subtitles, clock and video information.</li>
+  <li><strong>App:</strong> colour theme (Midnight Blue, Cinema Ember, Graphite), guide refresh interval, app version.</li>
+</ul>
+
+<h2 id="remote">Remote control cheat sheet</h2>
+<table>
+  <tr><th>Button</th><th>Where</th><th>What it does</th></tr>
+  <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Add playlist</td><td>Change the Source option</td></tr>
+  <tr><td><kbd>←</kbd></td><td>Guide channel column</td><td>Open categories</td></tr>
+  <tr><td><kbd>OK</kbd></td><td>Guide</td><td>Play, or Watch live / Restart for a programme on now</td></tr>
+  <tr><td>Hold <kbd>OK</kbd> / <kbd>Info</kbd></td><td>Live TV</td><td>Programme details</td></tr>
+  <tr><td><kbd>Menu</kbd></td><td>Live TV</td><td>Recent channels, playlist order</td></tr>
+  <tr><td><kbd>Menu</kbd></td><td>Episode or Continue watching card</td><td>Mark watched / unwatched, reset, remove</td></tr>
+  <tr><td><kbd>↑</kbd> / <kbd>Menu</kbd></td><td>Film or episode playing</td><td>Picture, Audio and Subtitles</td></tr>
+  <tr><td><kbd>OK</kbd></td><td>Skip prompt showing</td><td>Skip intro, recap or credits</td></tr>
+  <tr><td><kbd>Back</kbd></td><td>Guide away from now</td><td>Jump back to now</td></tr>
+  <tr><td>Hold <kbd>Back</kbd></td><td>Anywhere</td><td>Exit the app</td></tr>
+</table>
+
+<p class="note">8TV Player contains no content of its own and plays only the playlists you add. <a href="https://github.com/shamz84/8TVPlayer">Source code</a> (GPL-3.0).</p>
+</main>
+</body>
+</html>
