@@ -5,6 +5,7 @@ import app.playlistplayer.core.database.entity.ProgrammeEntity
 import app.playlistplayer.core.database.entity.ProgrammeSource
 import app.playlistplayer.core.player.PlayableSource
 import app.playlistplayer.core.player.PlaybackState
+import app.playlistplayer.core.player.timeshift.TimeshiftState
 import app.playlistplayer.feature.settings.PlaybackPreferences
 import app.playlistplayer.feature.vod.AccountProvider
 import app.playlistplayer.feature.vod.VersionPreferencesProvider
@@ -70,6 +71,25 @@ class FakePlayerDriver : PlayerDriver {
     override fun applyTracks(audioId: String?, subtitleId: String?) {
         appliedTracks += audioId to subtitleId
     }
+
+    val timeshiftState = MutableStateFlow(TimeshiftState())
+    override val timeshift: StateFlow<TimeshiftState> = timeshiftState
+    var pauseLiveResult = true
+    var pauseLives = 0
+    val skips = mutableListOf<Long>()
+    var goLives = 0
+
+    override fun pauseLive(): Boolean {
+        pauseLives++
+        return pauseLiveResult
+    }
+
+    override fun skip(deltaMs: Long): Boolean {
+        skips += deltaMs
+        return true
+    }
+
+    override fun goLive() { goLives++ }
 
     override fun pause() { paused = true }
     override fun resume() { paused = false }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -28,6 +29,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.playlistplayer.R
 import app.playlistplayer.core.consolidation.VodKind
+import app.playlistplayer.feature.home.ContinueItem
 import app.playlistplayer.feature.live.CatchupPlayerViewModel
 import app.playlistplayer.feature.live.ExoPlayerDriver
 import app.playlistplayer.feature.live.LivePlayerViewModel
@@ -83,6 +85,7 @@ import app.playlistplayer.ui.tv.vod.VodBrowseScreen
 import app.playlistplayer.ui.tv.vod.VodPlayerScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 /**
  * What the TV tree (and, as `MobileRootDependencies.shared`, the phone tree) needs from the app
@@ -253,6 +256,10 @@ private fun TvApp(dependencies: TvRootDependencies?, onAddPlaylist: () -> Unit) 
                         },
                         // Back from the live player to Live TV: the stream keeps playing in the preview.
                         keepLivePlaying = { stack.top == null && shell.state.value.current == Destination.LiveTv },
+                        onOpenSettings = {
+                            shell.select(Destination.Settings)
+                            close(top)
+                        },
                     )
                 }
             }
@@ -292,6 +299,7 @@ private fun TvDestination(
 ) {
     val screens = dependencies?.screens
     val vod = dependencies?.vod
+    val homeScope = rememberCoroutineScope()
     val players = dependencies?.playback != null && dependencies.guide != null
     val playChannel: (Long, Int) -> Unit = { playlistId, ordinal -> push(TvScreen.LivePlayer(playlistId, ordinal)) }
     val openTitle: (VodKind, Long, String) -> Unit = { kind, playlistId, itemId ->
@@ -301,12 +309,27 @@ private fun TvDestination(
         Destination.Home -> {
             if (screens == null) return PlaceholderDestination(destination)
             val home = viewModel(key = "tv-home") { screens.home() }
+            // Start over from the Home prompt: clear the unfinished progress first, so the title opens without a Resume offer.
+            fun startOver(item: ContinueItem) {
+                val progress = vod?.progress ?: return
+                homeScope.launch {
+                    try {
+                        progress.resetUnfinished(item.progress.key.titleKey)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Opens anyway; the detail page still offers Start over.
+                    }
+                    openTitle(item.title.kind, item.title.playlistId, item.title.anchorId)
+                }
+            }
             HomeScreen(
                 viewModel = home,
                 onResume = { item -> openTitle(item.title.kind, item.title.playlistId, item.title.anchorId) },
                 onPlayChannel = { channel -> if (players) playChannel(channel.playlistId, channel.ordinal) },
                 onOpenTitle = { title -> openTitle(title.kind, title.playlistId, title.anchorId) },
                 onOpenGroup = { group -> openGroup(group.key) },
+                onStartOver = if (vod != null) ::startOver else null,
             )
         }
         Destination.LiveTv -> {
@@ -394,6 +417,7 @@ private fun TvEntryContent(
     replaceTop: (TvScreen) -> Unit,
     onClose: () -> Unit,
     keepLivePlaying: () -> Boolean = { false },
+    onOpenSettings: () -> Unit = {},
 ) {
     val vod = dependencies?.vod
     val playback = dependencies?.playback
@@ -411,6 +435,7 @@ private fun TvEntryContent(
                 onStartCatchup = { request -> push(TvScreen.CatchupPlayer(request)) },
                 onExit = onClose,
                 keepPlayingOnExit = keepLivePlaying,
+                onOpenSettings = onOpenSettings,
             )
         }
         is TvScreen.CatchupPlayer -> {

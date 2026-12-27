@@ -3,6 +3,7 @@ package app.playlistplayer.ui.mobile.player
 import app.playlistplayer.ui.common.ScreenWakePolicy
 import app.playlistplayer.ui.common.KeepScreenOn
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +45,7 @@ import app.playlistplayer.core.player.ConfiguredPlayer
 import app.playlistplayer.feature.live.CatchupRequest
 import app.playlistplayer.feature.live.LivePlayerEvent
 import app.playlistplayer.feature.live.LivePlayerUiState
+import app.playlistplayer.feature.live.LiveChannel
 import app.playlistplayer.feature.live.LivePlayerViewModel
 import app.playlistplayer.feature.live.LiveStartError
 import app.playlistplayer.ui.tv.player.indicatorText
@@ -53,9 +58,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.playlistplayer.feature.live.ChannelRef
 import app.playlistplayer.ui.common.RecentChannelLogo
+import app.playlistplayer.ui.common.UiTokens
+import app.playlistplayer.ui.common.programmeBlurb
 import app.playlistplayer.ui.common.liveVideoInfoLabel
-import app.playlistplayer.ui.mobile.vod.OptionsSheet
-import app.playlistplayer.ui.mobile.vod.SheetOption
+import app.playlistplayer.ui.common.formatClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import app.playlistplayer.ui.common.badge
@@ -65,15 +72,20 @@ object MobileChannelPlayerTags {
     const val ROOT = "mobile.channelPlayer"
     const val CONTROLS = "mobile.channelPlayer.controls"
     const val LAST_CHANNEL = "mobile.channelPlayer.lastChannel"
+    const val BLURB = "mobile.channelPlayer.blurb"
     const val CORNER_INDICATOR = "mobile.channelPlayer.cornerIndicator"
 }
 
 /**
  * Fullscreen landscape live player driven by the shared U9 [LivePlayerViewModel] (used when the
- * guide dependencies are wired): now/next with progress, quality badge, "Other versions" sheet
- * (switch manually; failover uses the same list), previous / next channel within the group,
- * "Restart programme" when the airing programme is on catch-up (→ [onStartCatchup]), audio /
- * subtitle sheet, and the U6 status / error panels. Tap toggles the overlay (no double tap on live).
+ * guide dependencies are wired): now/next with progress, quality badge, previous / next channel
+ * within the group, "Restart programme" when the airing programme is on catch-up (→ [onStartCatchup]),
+ * and the U6 status / error panels. Tap toggles the overlay (no double tap on live).
+ *
+ * One options bar (clock, Channels, Other versions, Picture, Audio and subtitles, Picture in
+ * picture, Close) opens right-hand panels; the open panel's button is highlighted. Channels need
+ * [groupChannels] (the channels of the tuned channel's group); the settings shortcut of the
+ * "Account expired" panel needs [onOpenSettings].
  *
  * [onChannelChanged] reports the tuned channel's ordinal so the host can keep its back-stack entry
  * current (a later re-creation then re-tunes the channel the user was watching).
@@ -85,6 +97,8 @@ fun MobileChannelPlayerScreen(
     onStartCatchup: (CatchupRequest) -> Unit,
     onChannelChanged: (ChannelRef) -> Unit,
     onExit: () -> Unit,
+    groupChannels: (suspend (LiveChannel) -> List<LiveChannel>)? = null,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     FullscreenLandscapeEffect()
@@ -93,8 +107,26 @@ fun MobileChannelPlayerScreen(
     val startCatchup by rememberUpdatedState(onStartCatchup)
     val channelChanged by rememberUpdatedState(onChannelChanged)
     val exit by rememberUpdatedState(onExit)
-    var tracksOpen by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    var muted by remember(exo) { mutableStateOf(exo.volume == 0f) }
+    val activity = LocalActivity.current
+    val pipAvailable = remember(activity) { canEnterPictureInPicture(activity) }
     val tracks = state.tracks
+    val panelOpen by rememberUpdatedState(panel != null)
+
+    fun closePanel() {
+        panel = null
+        viewModel.showOverlay()
+    }
+
+    fun togglePanel(target: PlayerPanel) {
+        if (panel == target) {
+            closePanel()
+        } else {
+            panel = target
+            viewModel.showOverlay()
+        }
+    }
 
     // Starts (or, shown again after catch-up, resumes) live playback after the previous player's dispose.
     LaunchedEffect(viewModel) { viewModel.start() }
@@ -124,12 +156,15 @@ fun MobileChannelPlayerScreen(
         exo.addListener(listener)
         onDispose {
             exo.removeListener(listener)
+            // The shared player outlives this screen: never leave it muted for the next one.
+            exo.volume = 1f
             viewModel.stop()
         }
     }
 
     BackHandler {
         when {
+            panel != null -> closePanel()
             state.versionsOpen -> viewModel.closeVersions()
             else -> exit()
         }
@@ -137,12 +172,45 @@ fun MobileChannelPlayerScreen(
 
     val blocking = state.status.error != null || state.startError != null
     KeepScreenOn(ScreenWakePolicy.isActive(state.status, starting = state.loading, blocked = state.startError != null))
+
+    val channelsDescription = stringResource(R.string.p2_channels)
+    val versionsDescription = stringResource(R.string.mobile_other_versions)
+    val pictureDescription = stringResource(R.string.p2_picture)
+    val tracksDescription = stringResource(R.string.p2_audio_subtitles)
+    val pipDescription = stringResource(R.string.p2_pip)
+    val tools = buildList {
+        if (groupChannels != null) add(PlayerTool("\u2630", channelsDescription, panel == PlayerPanel.CHANNELS) { togglePanel(PlayerPanel.CHANNELS) })
+        if (state.hasOtherVersions) add(PlayerTool("\u29C9", versionsDescription, panel == PlayerPanel.VERSIONS) { togglePanel(PlayerPanel.VERSIONS) })
+        add(PlayerTool("\u26F6", pictureDescription, panel == PlayerPanel.PICTURE) { togglePanel(PlayerPanel.PICTURE) })
+        if (tracks.hasChoices) add(PlayerTool("\uD83D\uDCAC", tracksDescription, panel == PlayerPanel.TRACKS) { togglePanel(PlayerPanel.TRACKS) })
+        if (pipAvailable) {
+            add(
+                PlayerTool("\u25A3", pipDescription, false) {
+                    panel = null
+                    viewModel.hideOverlay()
+                    enterPictureInPicture(activity)
+                },
+            )
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize().background(Color.Black).testTag(MobileChannelPlayerTags.ROOT)) {
         VideoSurface(exo, Modifier.fillMaxSize())
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(viewModel) { detectTapGestures(onTap = { viewModel.toggleOverlay() }) },
+                .pointerInput(viewModel) {
+                    detectTapGestures(
+                        onTap = {
+                            if (panelOpen) {
+                                panel = null
+                                viewModel.showOverlay()
+                            } else {
+                                viewModel.toggleOverlay()
+                            }
+                        },
+                    )
+                },
         )
 
         // "Switched to" only; buffering is a small corner indicator instead of a centre spinner (U22).
@@ -164,13 +232,17 @@ fun MobileChannelPlayerScreen(
             }
         }
 
-        if ((state.overlayVisible || blocking) && !tracksOpen) {
+        if (state.overlayVisible || blocking || panel != null) {
             ChannelOverlay(
                 state = state,
-                hasTracks = tracks.hasChoices,
+                tools = tools,
+                muted = muted,
+                onToggleMute = {
+                    muted = !muted
+                    exo.volume = if (muted) 0f else 1f
+                    viewModel.showOverlay()
+                },
                 onClose = { exit() },
-                onVersions = viewModel::openVersions,
-                onTracks = { tracksOpen = true },
                 onPrevious = {
                     viewModel.channelDown()
                     viewModel.showOverlay()
@@ -180,6 +252,9 @@ fun MobileChannelPlayerScreen(
                     viewModel.showOverlay()
                 },
                 onRestart = viewModel::restart,
+                onTogglePause = viewModel::togglePause,
+                onSkip = viewModel::skip,
+                onGoLive = viewModel::goLive,
                 onLastChannel = {
                     viewModel.lastChannel()
                     viewModel.showOverlay()
@@ -189,68 +264,180 @@ fun MobileChannelPlayerScreen(
             )
         }
 
+        panel?.let { open ->
+            val panelModifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 56.dp, end = 8.dp, bottom = 8.dp)
+            when (open) {
+                PlayerPanel.CHANNELS -> {
+                    if (groupChannels != null) {
+                        ChannelsPanel(
+                            current = state.channel,
+                            load = groupChannels,
+                            onPick = { channel ->
+                                viewModel.tuneRecent(ChannelRef(channel.playlistId, channel.ordinal))
+                                closePanel()
+                            },
+                            modifier = panelModifier,
+                        )
+                    }
+                }
+                PlayerPanel.VERSIONS -> VersionsPanel(
+                    state = state,
+                    onPick = { id ->
+                        viewModel.switchTo(id)
+                        closePanel()
+                    },
+                    modifier = panelModifier,
+                )
+                PlayerPanel.PICTURE -> PicturePanel(panelModifier)
+                PlayerPanel.TRACKS -> TracksPanel(
+                    audio = tracks.audio,
+                    subtitles = tracks.subtitles,
+                    onAudio = viewModel::selectAudio,
+                    onSubtitle = viewModel::selectSubtitle,
+                    modifier = panelModifier,
+                )
+            }
+        }
+
         state.startError?.let { error ->
+            val message = stringResource(
+                when (error) {
+                    LiveStartError.NOT_FOUND -> R.string.player_start_not_found
+                    LiveStartError.NOT_PLAYABLE -> R.string.player_start_not_playable
+                    LiveStartError.NO_ACCOUNT -> R.string.player_start_no_account
+                },
+            )
             PlayerMessagePanel(
                 title = state.channel?.name,
-                message = stringResource(
-                    when (error) {
-                        LiveStartError.NOT_FOUND -> R.string.player_start_not_found
-                        LiveStartError.NOT_PLAYABLE -> R.string.player_start_not_playable
-                        LiveStartError.NO_ACCOUNT -> R.string.player_start_no_account
-                    },
-                ),
-                actionLabel = if (error == LiveStartError.NOT_FOUND) stringResource(R.string.mobile_back) else stringResource(R.string.player_retry),
-                onAction = { if (error == LiveStartError.NOT_FOUND) exit() else viewModel.retry() },
+                message = message,
+                actions = if (error == LiveStartError.NOT_FOUND) {
+                    listOf(PanelAction(stringResource(R.string.mobile_back)) { exit() })
+                } else {
+                    listOf(
+                        PanelAction(stringResource(R.string.player_retry)) { viewModel.retry() },
+                        PanelAction(stringResource(R.string.p2_close_player)) { exit() },
+                    )
+                },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
         if (state.startError == null) {
-            state.status.error?.let { PlaybackErrorPanelView(it, onRetry = viewModel::retry, modifier = Modifier.align(Alignment.Center)) }
+            state.status.error?.let { error ->
+                PlaybackErrorPanelView(
+                    error = error,
+                    onRetry = viewModel::retry,
+                    onClose = { exit() },
+                    onSwitchChannel = {
+                        if (groupChannels != null) {
+                            panel = PlayerPanel.CHANNELS
+                        } else {
+                            viewModel.channelUp()
+                        }
+                    },
+                    onOtherVersions = if (state.hasOtherVersions) {
+                        { panel = PlayerPanel.VERSIONS }
+                    } else {
+                        null
+                    },
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
         }
     }
+}
 
-    if (state.versionsOpen) {
-        val catchupLabel = stringResource(R.string.player_version_catchup)
-        val playingLabel = stringResource(R.string.mobile_channel_versions_current)
-        OptionsSheet(
-            title = stringResource(R.string.mobile_other_versions),
-            options = state.versions.map { item ->
-                val supporting = listOfNotNull(
-                    item.version.quality.badge(),
-                    if (item.version.hasArchive) catchupLabel else null,
-                    if (item.isCurrent) playingLabel else null,
-                ).joinToString("  ·  ").ifEmpty { null }
-                SheetOption(item.version.id, item.version.label, supporting, selected = item.isCurrent)
-            },
-            onPick = viewModel::switchTo,
-            onDismiss = viewModel::closeVersions,
-            emptyText = stringResource(R.string.mobile_no_other_versions),
-        )
+@Composable
+private fun ChannelsPanel(
+    current: LiveChannel?,
+    load: suspend (LiveChannel) -> List<LiveChannel>,
+    onPick: (LiveChannel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var channels by remember(current?.playlistId, current?.groupOrdinal) { mutableStateOf<List<LiveChannel>?>(null) }
+    val loader by rememberUpdatedState(load)
+    LaunchedEffect(current?.playlistId, current?.groupOrdinal) {
+        if (current != null && channels == null) {
+            channels = try {
+                loader(current).filter { it.isPlayable }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
     }
-    if (tracksOpen) {
-        TracksSheet(
-            audio = tracks.audio,
-            subtitles = tracks.subtitles,
-            onAudio = viewModel::selectAudio,
-            onSubtitle = viewModel::selectSubtitle,
-            onDismiss = {
-                tracksOpen = false
-                viewModel.showOverlay()
-            },
-        )
+    val listState = rememberLazyListState()
+    LaunchedEffect(channels) {
+        val index = channels.orEmpty().indexOfFirst { it.ordinal == current?.ordinal }
+        if (index > 0) listState.scrollToItem(index)
+    }
+    PlayerSidePanel(title = stringResource(R.string.p2_channels_title), modifier = modifier, listState = listState) {
+        val list = channels
+        when {
+            list == null -> item(key = "loading") {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            list.isEmpty() -> item(key = "empty") {
+                Text(stringResource(R.string.p2_no_channels), color = UiTokens.OnSurfaceMuted, modifier = Modifier.padding(16.dp))
+            }
+            else -> itemsIndexed(list, key = { _, channel -> channel.ordinal }) { index, channel ->
+                PanelRow(
+                    label = channel.name,
+                    supporting = stringResource(R.string.p2_channel_number, index + 1),
+                    selected = channel.ordinal == current?.ordinal,
+                    onClick = { onPick(channel) },
+                    leading = { RecentChannelLogo(channel.name, channel.logoUrl, Modifier.size(40.dp)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionsPanel(
+    state: LivePlayerUiState,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val catchupLabel = stringResource(R.string.player_version_catchup)
+    val playingLabel = stringResource(R.string.p2_version_playing)
+    val failoverLabel = stringResource(R.string.p2_version_failover)
+    PlayerSidePanel(title = stringResource(R.string.p2_versions_title), modifier = modifier) {
+        if (state.versions.isEmpty()) {
+            item(key = "empty") {
+                Text(stringResource(R.string.mobile_no_other_versions), color = UiTokens.OnSurfaceMuted, modifier = Modifier.padding(16.dp))
+            }
+        }
+        items(state.versions, key = { it.version.id }) { item ->
+            val supporting = listOfNotNull(
+                item.version.quality.badge(),
+                if (item.version.hasArchive) catchupLabel else null,
+                if (item.isCurrent) playingLabel else failoverLabel,
+            ).joinToString("  \u00B7  ")
+            PanelRow(
+                label = item.version.label,
+                supporting = supporting,
+                selected = item.isCurrent,
+                onClick = { onPick(item.version.id) },
+            )
+        }
     }
 }
 
 @Composable
 private fun ChannelOverlay(
     state: LivePlayerUiState,
-    hasTracks: Boolean,
+    tools: List<PlayerTool>,
+    muted: Boolean,
+    onToggleMute: () -> Unit,
     onClose: () -> Unit,
-    onVersions: () -> Unit,
-    onTracks: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onRestart: () -> Unit,
+    onTogglePause: () -> Unit,
+    onSkip: (Long) -> Unit,
+    onGoLive: () -> Unit,
     onLastChannel: () -> Unit,
     onRecentChannel: (ChannelRef) -> Unit,
     modifier: Modifier = Modifier,
@@ -260,9 +447,18 @@ private fun ChannelOverlay(
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Scrim).safeDrawingPadding().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerIconButton("←", stringResource(R.string.mobile_close_player), onClose)
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val ts = state.timeshift
+                    if (ts.isBehindLive) {
+                        PlayerStatusChip(
+                            stringResource(R.string.p2_chip_behind, formatClock(ts.behindLiveMs)),
+                            UiTokens.Accent,
+                            UiTokens.OnAccent,
+                        )
+                    } else {
+                        PlayerStatusChip(stringResource(R.string.p2_chip_live), LiveChipColor)
+                    }
                     Text(
                         text = listOfNotNull(state.number?.toString(), state.channel?.name).joinToString("  "),
                         color = Color.White,
@@ -280,7 +476,13 @@ private fun ChannelOverlay(
                         )
                     }
                     liveVideoInfoLabel()?.let {
-                        Text(it, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            it,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            modifier = Modifier.background(Color(0x40FFFFFF), MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
                 val versionLabel = state.currentVersionLabel
@@ -288,8 +490,9 @@ private fun ChannelOverlay(
                     Text(versionLabel, color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (state.hasOtherVersions) PlayerIconButton("⧉", stringResource(R.string.mobile_other_versions), onVersions)
-            if (hasTracks) PlayerIconButton("💬", stringResource(R.string.vod_tracks), onTracks)
+            PlayerClockChip()
+            PlayerToolRow(tools)
+            PlayerIconButton("\u2715", stringResource(R.string.mobile_close_player), onClose)
         }
 
         Column(
@@ -317,6 +520,16 @@ private fun ChannelOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                now?.let { programmeBlurb(it.description, it.title) }?.let { blurb ->
+                    Text(
+                        text = blurb,
+                        color = Color(0xFFE0E0E0),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(MobileChannelPlayerTags.BLURB),
+                    )
+                }
             }
             if (state.recentChannels.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -331,11 +544,12 @@ private fun ChannelOverlay(
                     }
                 }
             }
+            TimeshiftControls(state.timeshift, state.canPause, state.paused, onTogglePause, onSkip, onGoLive)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayerIconButton("⏮", stringResource(R.string.mobile_previous_channel), onPrevious)
+                PlayerIconButton("\u23EE", stringResource(R.string.mobile_previous_channel), onPrevious)
                 Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     if (state.canRestart) {
-                        OutlinedButton(onClick = onRestart) { Text("↺  " + stringResource(R.string.player_restart_programme), color = Color.White) }
+                        OutlinedButton(onClick = onRestart) { Text("\u21BA  " + stringResource(R.string.player_restart_programme), color = Color.White) }
                     }
                     if (state.hasLastChannel) {
                         OutlinedButton(onClick = onLastChannel, modifier = Modifier.testTag(MobileChannelPlayerTags.LAST_CHANNEL)) {
@@ -343,7 +557,13 @@ private fun ChannelOverlay(
                         }
                     }
                 }
-                PlayerIconButton("⏭", stringResource(R.string.mobile_next_channel), onNext)
+                PlayerIconButton(
+                    if (muted) "\uD83D\uDD07" else "\uD83D\uDD0A",
+                    stringResource(if (muted) R.string.p2_unmute else R.string.p2_mute),
+                    onToggleMute,
+                    modifier = Modifier.testTag(PlayerPanelTags.MUTE),
+                )
+                PlayerIconButton("\u23ED", stringResource(R.string.mobile_next_channel), onNext)
             }
         }
     }

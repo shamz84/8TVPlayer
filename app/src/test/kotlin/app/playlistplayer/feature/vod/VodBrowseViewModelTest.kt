@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -294,5 +295,128 @@ class VodBrowseViewModelTest {
         vm.removeFromContinue(1, lost)
         assertThat(loaded(vm).sections[0].continueWatching).isEmpty()
         assertThat(progress.get(ProgressKey(lost, 1, 1))).isNull()
+    }
+
+    @Test
+    fun `favourites show this section's favourited titles A to Z, follow changes, and skip hidden or other kinds`() = runTest(main.dispatcher) {
+        val favourites = InMemoryFavouritesStore()
+        val dune = titleKey(1, VodKind.MOVIE, "101")
+        val bluey = titleKey(1, VodKind.MOVIE, "106")
+        val familyDune = titleKey(2, VodKind.MOVIE, "101")
+        val adult = titleKey(1, VodKind.MOVIE, "108")
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 1, dune), true)
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 1, bluey), true)
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 1, adult), true) // parental-hidden
+        favourites.setFavourite(FavouriteRef(FavouriteKind.SERIES, 1, "some-show"), true) // another kind
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 2, familyDune), true)
+
+        val vm = VodBrowseViewModel(VodKind.MOVIE, repository(), favourites = favourites, sortStore = sorts)
+        val s = loaded(vm)
+        assertThat(s.sections[0].favourites.map { it.title }).containsExactly("Bluey", "Dune").inOrder()
+        assertThat(s.sections[1].favourites.map { it.title }).containsExactly("Dune")
+        assertThat(s.sections[1].favourites.single().playlistId).isEqualTo(2)
+
+        // Adding and removing a favourite elsewhere (the detail screen) updates the row live.
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 1, titleKey(1, VodKind.MOVIE, "104")), true)
+        advanceUntilIdle()
+        assertThat(vm.state.value.sections[0].favourites.map { it.title }).containsExactly("Bluey", "Dune", "Leo").inOrder()
+        favourites.setFavourite(FavouriteRef(FavouriteKind.MOVIE, 1, dune), false)
+        advanceUntilIdle()
+        assertThat(vm.state.value.sections[0].favourites.map { it.title }).containsExactly("Bluey", "Leo").inOrder()
+    }
+
+    @Test
+    fun `no favourites store or no favourites leaves the row empty`() = runTest(main.dispatcher) {
+        assertThat(loaded(vm()).sections[0].favourites).isEmpty()
+        val none = VodBrowseViewModel(VodKind.MOVIE, repository(), favourites = InMemoryFavouritesStore(), sortStore = sorts)
+        assertThat(loaded(none).sections[0].favourites).isEmpty()
+    }
+
+    private fun searchVm(pageSize: Int = VodBrowseViewModel.DEFAULT_PAGE_SIZE, debounceMs: Long = 0) =
+        VodBrowseViewModel(VodKind.MOVIE, repository(), pageSize = pageSize, sortStore = sorts, searchDebounceMs = debounceMs)
+
+    @Test
+    fun `search narrows the list to matching names in the chosen sort and clearing restores it`() = runTest(main.dispatcher) {
+        val vm = searchVm()
+        advanceUntilIdle()
+
+        vm.setQuery(1, "  PLANET ea ")
+        advanceUntilIdle()
+        var s = vm.state.value.sections[0]
+        assertThat(s.query).isEqualTo("  PLANET ea ")
+        assertThat(s.titles.map { it.title }).containsExactly("Planet Earth")
+        assertThat(s.totalTitles).isEqualTo(1)
+        // The other section is untouched.
+        assertThat(vm.state.value.sections[1].titles.map { it.title }).containsExactly("Dune")
+
+        // "e" is in every visible title; the sort applies to matches.
+        vm.setQuery(1, "e")
+        vm.setSort(1, VodSort.A_Z)
+        advanceUntilIdle()
+        s = vm.state.value.sections[0]
+        assertThat(s.titles.map { it.title }).containsExactly("Bluey", "Dune", "Leo", "Planet Earth").inOrder()
+
+        vm.setQuery(1, "")
+        advanceUntilIdle()
+        s = vm.state.value.sections[0]
+        assertThat(s.searching).isFalse()
+        assertThat(s.titles.map { it.title }).containsExactly("Bluey", "Dune", "Leo", "Planet Earth").inOrder()
+        assertThat(s.totalTitles).isEqualTo(4)
+    }
+
+    @Test
+    fun `search needs the words in order, ignores case and punctuation, and never finds parental-hidden titles`() = runTest(main.dispatcher) {
+        val vm = searchVm()
+        advanceUntilIdle()
+        fun found(q: String): List<String> {
+            vm.setQuery(1, q)
+            advanceUntilIdle()
+            return vm.state.value.sections[0].titles.map { it.title }
+        }
+        assertThat(found("dUnE")).containsExactly("Dune")
+        assertThat(found("earth planet")).isEmpty()
+        assertThat(found("planet-earth!")).containsExactly("Planet Earth")
+        assertThat(found("adult")).isEmpty()
+        // A wildcard character is plain punctuation (no words), never an SQL wildcard that matches everything.
+        assertThat(found("%")).isEmpty()
+    }
+
+    @Test
+    fun `a search with no matches is not an empty catalog, and clearing it recovers`() = runTest(main.dispatcher) {
+        val vm = searchVm()
+        advanceUntilIdle()
+        vm.setQuery(1, "zzz")
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertThat(s.sections[0].titles).isEmpty()
+        assertThat(s.sections[0].searching).isTrue()
+        assertThat(s.isEmpty).isFalse()
+    }
+
+    @Test
+    fun `search results page in and the debounce waits for a typing pause`() = runTest(main.dispatcher) {
+        val vm = searchVm(pageSize = 2, debounceMs = 250)
+        advanceUntilIdle()
+        vm.setQuery(1, "e")
+        advanceTimeBy(100)
+        // Still the unfiltered first page: the query is shown, the list has not been re-read yet.
+        assertThat(vm.state.value.sections[0].query).isEqualTo("e")
+        assertThat(vm.state.value.sections[0].totalTitles).isEqualTo(4)
+        assertThat(vm.state.value.sections[0].titles).hasSize(2)
+
+        vm.setQuery(1, "pl") // typing on restarts the wait
+        advanceTimeBy(200)
+        assertThat(vm.state.value.sections[0].titles.map { it.title }).containsExactly("Dune", "Leo")
+        advanceUntilIdle()
+        assertThat(vm.state.value.sections[0].titles.map { it.title }).containsExactly("Planet Earth")
+
+        vm.setQuery(1, "e")
+        advanceUntilIdle()
+        assertThat(vm.state.value.sections[0].titles).hasSize(2)
+        assertThat(vm.state.value.sections[0].hasMore).isTrue()
+        vm.loadMore(1)
+        advanceUntilIdle()
+        assertThat(vm.state.value.sections[0].titles.map { it.title }).containsExactly("Dune", "Leo", "Bluey", "Planet Earth").inOrder()
+        assertThat(vm.state.value.sections[0].hasMore).isFalse()
     }
 }

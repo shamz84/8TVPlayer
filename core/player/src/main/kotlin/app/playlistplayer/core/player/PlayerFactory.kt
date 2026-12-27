@@ -3,6 +3,7 @@
 package app.playlistplayer.core.player
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -18,6 +19,9 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import app.playlistplayer.core.player.timeshift.TimeshiftConfig
+import app.playlistplayer.core.player.timeshift.TimeshiftController
+import app.playlistplayer.core.player.timeshift.TimeshiftDataSource
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -39,6 +43,8 @@ data class PlayerSettings(
     val loadControlTuning: LoadControlTuning = LoadControlTuning(),
     val liveLoaderRetry: LoaderRetryConfig = LoaderRetryConfig.LIVE,
     val vodLoaderRetry: LoaderRetryConfig = LoaderRetryConfig.VOD,
+    /** Pause / rewind for live TV (R44-R47); off by default. Its directory is set by the app. */
+    val timeshift: TimeshiftConfig = TimeshiftConfig(),
 )
 
 /**
@@ -79,7 +85,11 @@ class PlayerFactory(
 
         val extractorsFactory = DefaultExtractorsFactory().setTsExtractorFlags(settings.tsExtractorFlags)
 
-        val liveSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+        // Live TS items read through the pause buffer when the controller arms them; everything
+        // else (and every live item while the feature is off) passes straight to OkHttp.
+        val timeshift = TimeshiftController(SystemClock::elapsedRealtime, settings.timeshift)
+        val liveDataSourceFactory = TimeshiftDataSource.Factory(dataSourceFactory, timeshift)
+        val liveSourceFactory = DefaultMediaSourceFactory(liveDataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(LiveErrorPolicy(settings.liveLoaderRetry))
         // On-demand items expose their embedded text tracks (MKV SRT/ASS/PGS/VobSub, MP4 tx3g/WebVTT,
         // HLS WebVTT renditions, CEA-608/708 captions): subtitles are parsed during extraction with
@@ -115,7 +125,7 @@ class PlayerFactory(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        return ConfiguredPlayer(player, loadControl, trackSelector, liveSourceFactory, vodSourceFactory)
+        return ConfiguredPlayer(player, loadControl, trackSelector, liveSourceFactory, vodSourceFactory, timeshift)
     }
 }
 
@@ -127,13 +137,18 @@ class ConfiguredPlayer internal constructor(
     val trackSelector: DefaultTrackSelector,
     private val liveSourceFactory: MediaSource.Factory,
     private val vodSourceFactory: MediaSource.Factory,
+    val timeshift: TimeshiftController,
 ) {
     /** Applies the tunneling setting; takes effect on the next track selection. */
     fun setTunnelingEnabled(enabled: Boolean) {
         trackSelector.setParameters(trackSelector.buildUponParameters().setTunnelingEnabled(enabled))
     }
 
-    /** Stops and clears the current item, closing its stream (the provider connection). */
+    /**
+     * Stops and clears the current item, closing the player's stream. A pause-buffer session is not
+     * touched here: a retry or rewind re-prepares the same channel and may keep it; whoever ends
+     * playback calls [TimeshiftController.release].
+     */
     fun stopAndClear() {
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -145,6 +160,13 @@ class ConfiguredPlayer internal constructor(
      */
     fun prepare(source: PlayableSource, startPositionMs: Long?) {
         stopAndClear()
+        if (source.isLive && !isHls(source)) {
+            // A reconnect while paused, or a rewind, continues the kept stream; anything else starts at live.
+            if (!timeshift.keepsSessionFor(source.url)) timeshift.release()
+            timeshift.arm(source.url)
+        } else {
+            timeshift.disarm()
+        }
         loadControl.mode = if (source.isLive) PlaybackMode.LIVE else PlaybackMode.VOD
         val item = MediaItem.Builder()
             .setUri(source.url)
@@ -163,8 +185,12 @@ class ConfiguredPlayer internal constructor(
     }
 
     fun release() {
+        timeshift.release()
         exoPlayer.release()
     }
+
+    /** HLS items are not wrapped: they are seekable windows already and the buffer would break segment fetches. */
+    private fun isHls(source: PlayableSource): Boolean = mimeTypeFor(source) == MimeTypes.APPLICATION_M3U8
 
     private fun mimeTypeFor(source: PlayableSource): String? {
         source.mimeType?.let { return it }

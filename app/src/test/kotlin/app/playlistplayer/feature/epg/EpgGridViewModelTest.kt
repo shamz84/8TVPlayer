@@ -102,6 +102,58 @@ class EpgGridViewModelTest {
     }
 
     @Test
+    fun `channels are listed at once while the first programme query is still running`() = runTest(main.dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val slowGrid = EpgGridSource { playlist, group, from, to ->
+            gate.await()
+            grid.gridForGroup(playlist, group, from, to)
+        }
+        val vm = EpgGridViewModel(GroupKey(1, 2), channels, slowGrid, resolver, clock = { now }, zone = zone)
+        runCurrent()
+
+        val waiting = vm.state.value
+        assertThat(waiting.rows.map { it.channel }).containsExactly(hd, two, itv, c4k).inOrder()
+        assertThat(waiting.rows.all { !it.loaded }).isTrue()
+        assertThat(waiting.rows.none { it.noGuideData }).isTrue() // "not loaded yet" is not "No guide data"
+        assertThat(waiting.loading).isTrue()
+        assertThat(waiting.emptyGroup).isFalse()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        val ready = vm.state.value
+        assertThat(ready.loading).isFalse()
+        assertThat(ready.row(10).loaded).isTrue()
+        assertThat(ready.row(10).noGuideData).isFalse()
+        assertThat(ready.row(13).noGuideData).isTrue()
+        assertThat(vm.focusedCell.value).isEqualTo(EpgFocus(10, 2, now))
+    }
+
+    @Test
+    fun `a failed programme query keeps the channels and is retried on the next tick`() = runTest(main.dispatcher) {
+        var failing = true
+        val flakyGrid = EpgGridSource { playlist, group, from, to ->
+            if (failing) throw java.io.IOException("database busy")
+            grid.gridForGroup(playlist, group, from, to)
+        }
+        val vm = EpgGridViewModel(GroupKey(1, 2), channels, flakyGrid, resolver, clock = { now }, zone = zone)
+        advanceUntilIdle()
+
+        val failed = vm.state.value
+        assertThat(failed.loadFailed).isTrue()
+        assertThat(failed.loading).isFalse()
+        assertThat(failed.rows.map { it.channel }).containsExactly(hd, two, itv, c4k).inOrder()
+
+        failing = false
+        vm.tick()
+        advanceUntilIdle()
+
+        val recovered = vm.state.value
+        assertThat(recovered.loadFailed).isFalse()
+        assertThat(recovered.row(10).noGuideData).isFalse()
+    }
+
+    @Test
     fun `open guide reloads its current window when a committed import changes`() = runTest(main.dispatcher) {
         val changes = MutableSharedFlow<Unit>()
         val source = object : EpgGridSource {

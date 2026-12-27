@@ -3,6 +3,7 @@ package app.playlistplayer.feature.live
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.playlistplayer.core.player.PlaybackState
+import app.playlistplayer.core.player.timeshift.TimeshiftState
 import app.playlistplayer.core.player.catchup.CatchupDecision
 import app.playlistplayer.core.player.catchup.ProgrammeWindow
 import app.playlistplayer.core.sync.epg.GuideProgramme
@@ -79,7 +80,14 @@ data class LivePlayerUiState(
     /** A previous channel exists: the "Last channel" shortcut is offered (R39). */
     val hasLastChannel: Boolean = false,
     val recentChannels: List<RecentChannel> = emptyList(),
+    /** Pause buffer state: [TimeshiftState.enabled] offers Pause; behind-live and rewind reach come from it. */
+    val timeshift: TimeshiftState = TimeshiftState(),
+    /** The user paused live TV (the stream is being kept). */
+    val paused: Boolean = false,
 ) {
+    /** Pause is offered once the channel plays and the feature is on. */
+    val canPause: Boolean get() = timeshift.enabled && !loading && startError == null && status.error == null
+
     val hasOtherVersions: Boolean get() = versions.size > 1
 
     /**
@@ -148,6 +156,7 @@ class LivePlayerViewModel(
 
     init {
         viewModelScope.launch { driver.state.collect(::onPlaybackState) }
+        viewModelScope.launch { driver.timeshift.collect { ts -> mutableState.update { it.copy(timeshift = ts) } } }
         viewModelScope.launch {
             history.state.collect { h ->
                 mutableState.update { it.copy(hasLastChannel = h.previous != null, recentChannels = h.recent.filterNot { channel -> channel.ref == h.current }) }
@@ -180,7 +189,7 @@ class LivePlayerViewModel(
             current != null -> {
                 val playingId = mutableState.value.currentVersionId
                 val ordered = current.sources.sortedBy { if (it.id == playingId) 0 else 1 }
-                mutableState.update { it.copy(versionsOpen = false, awaitingFirstFrame = true) }
+                mutableState.update { it.copy(versionsOpen = false, awaitingFirstFrame = true, paused = false) }
                 showOverlay()
                 driver.play(ordered)
                 viewModelScope.launch { refreshNowNext() }
@@ -223,6 +232,7 @@ class LivePlayerViewModel(
                     canRestart = false,
                     versionsOpen = false,
                     startError = null,
+                    paused = false,
                 )
             }
             showOverlay()
@@ -426,6 +436,55 @@ class LivePlayerViewModel(
 
     fun stop() = driver.stop()
 
+    // ---- pause and rewind (R44-R47) ----
+
+    /** Pause (keeping the stream) or resume. Pausing needs the feature on; if the stream cannot be kept it keeps playing. */
+    fun togglePause() {
+        val s = mutableState.value
+        when {
+            s.paused -> {
+                driver.resume()
+                mutableState.update { it.copy(paused = false) }
+                showOverlay()
+            }
+            s.canPause && driver.pauseLive() -> {
+                overlayJob?.cancel()
+                mutableState.update { it.copy(paused = true, overlayVisible = true) }
+            }
+            else -> showOverlay()
+        }
+    }
+
+    /** Pause only when playing; for the dedicated Pause key. */
+    fun pause() {
+        if (!mutableState.value.paused) togglePause()
+    }
+
+    /** Resume only when paused; for the dedicated Play key. */
+    fun resume() {
+        if (mutableState.value.paused) togglePause()
+    }
+
+    /** Rewind or fast-forward the picture by [deltaMs] (negative = back) within the kept stream. */
+    fun skip(deltaMs: Long) {
+        if (!mutableState.value.timeshift.recording) return
+        if (driver.skip(deltaMs)) mutableState.update { it.copy(paused = false) }
+        showOverlay()
+    }
+
+    /** Leaving to a screen that keeps the stream playing (Live TV preview): rejoin live, the preview has no pause controls. */
+    fun rejoinLiveForExit() {
+        if (mutableState.value.timeshift.recording) goLive()
+    }
+
+    /** Rejoin the live edge. */
+    fun goLive() {
+        if (!mutableState.value.timeshift.recording) return
+        driver.goLive()
+        mutableState.update { it.copy(paused = false, awaitingFirstFrame = true) }
+        showOverlay()
+    }
+
     // ---- audio and subtitle tracks ----
 
     /** New track list from the player (`Media3Tracks.options`). */
@@ -451,7 +510,7 @@ class LivePlayerViewModel(
         overlayJob?.cancel()
         overlayJob = viewModelScope.launch {
             delay(overlayTimeoutMs)
-            if (!mutableState.value.versionsOpen) mutableState.update { it.copy(overlayVisible = false) }
+            if (!mutableState.value.versionsOpen && !mutableState.value.paused) mutableState.update { it.copy(overlayVisible = false) }
         }
     }
 
@@ -518,6 +577,7 @@ class LivePlayerViewModel(
                     programmeStopMillis = programme.stopMillis,
                     title = programme.title,
                     programmeId = programme.programmeId,
+                    description = programme.description,
                 ),
             ),
         )

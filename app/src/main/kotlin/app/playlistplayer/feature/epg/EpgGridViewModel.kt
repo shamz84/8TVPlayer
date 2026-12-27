@@ -96,6 +96,12 @@ class EpgGridViewModel(
     private var rowsJob: Job? = null
     private var metadataJob: Job? = null
     private val loadedBlocks = HashSet<Int>()
+
+    /** Whether the current window's programmes have been fetched (whole-group mode, [rowBlock] 0). */
+    private var programmesFetched = false
+
+    /** [open] ran to the end; until then a refresh re-runs it, so the version lookups always start. */
+    private var opened = false
     private var visibleFirst = 0
     private var visibleLast = 0
     private var preserveTimeOnReturn = false
@@ -131,8 +137,12 @@ class EpgGridViewModel(
             focus = null
         }
         windowStart = clampStart(slotFloor(now))
+        // R50: the channels are known, so list them at once as placeholder rows. The programme query
+        // below can be slow (a guide import may hold the database) or fail; neither may hide them.
+        publish(now)
         load(now)
         if (rowBlock > 0) resolveRemainingVersions()
+        opened = true
     }
 
     // ---- window ----
@@ -170,6 +180,19 @@ class EpgGridViewModel(
         moveTo(target)
     }
 
+    /**
+     * Steps the guide [delta] days (Rewind / Fast-forward, Page up / down on TV) from the shown day.
+     * Returns false, doing nothing, when that day is outside the guide's days (see [EpgGridUiState.days]).
+     */
+    fun stepDay(delta: Int): Boolean {
+        val s = mutableState.value
+        val first = s.days.firstOrNull()?.offset ?: return false
+        val last = s.days.last().offset
+        val target = dayStepTarget(s.selectedDayOffset, first, last, delta) ?: return false
+        jumpToDay(target)
+        return true
+    }
+
     private fun moveTo(start: Long) {
         if (playable.isEmpty()) return
         val clamped = clampStart(start)
@@ -186,6 +209,7 @@ class EpgGridViewModel(
         mutableState.update { it.copy(loading = true, loadFailed = false) }
         loadedBlocks.clear()
         programmes = emptyMap()
+        programmesFetched = false
         try {
             val needed = neededBlocks()
             val focusIndex = focus?.let { f -> playable.indexOfFirst { it.ordinal == f.channelOrdinal } } ?: -1
@@ -197,6 +221,7 @@ class EpgGridViewModel(
             mutableState.update { it.copy(loading = false, loadFailed = true) }
             return
         }
+        programmesFetched = true
         if (resetToNow) focus = focus?.let { EpgFocus(it.channelOrdinal, null, now) }
         publish(now, resetToNow)
         if (rowBlock > 0) onVisibleRows(visibleFirst, visibleLast)
@@ -306,12 +331,17 @@ class EpgGridViewModel(
     /** Reloads the current window (e.g. after the guide imported). */
     fun refresh() {
         loadJob?.cancel()
-        loadJob = viewModelScope.launch { if (playable.isEmpty()) open() else load(clock()) }
+        loadJob = viewModelScope.launch { if (!opened || playable.isEmpty()) open() else load(clock()) }
     }
 
     /** Moves the now-line and re-evaluates past/airing/catch-up flags. */
     fun tick() {
         if (playable.isEmpty() || mutableState.value.loading) return
+        if (mutableState.value.loadFailed) {
+            // The channels stay listed after a failed programme query; try again about once a minute.
+            refresh()
+            return
+        }
         publish(clock())
     }
 
@@ -340,7 +370,7 @@ class EpgGridViewModel(
         val to = windowStart + windowMillis
         val previous = mutableState.value.rows
         val rows = playable.mapIndexed { index, channel ->
-            val loaded = rowBlock <= 0 || blockOf(index) in loadedBlocks
+            val loaded = if (rowBlock <= 0) programmesFetched else blockOf(index) in loadedBlocks
             val row = EpgRow(channel = channel, number = index + 1, cells = if (loaded) cellsFor(channel, from, to, now) else emptyList(), loaded = loaded)
             // Same instance for unchanged rows: the guide skips recomposing them.
             previous.getOrNull(index)?.takeIf { it == row } ?: row
@@ -404,11 +434,56 @@ class EpgGridViewModel(
     /** Records the focused cell ([programmeId] null on a "No guide data" row). */
     fun onFocus(channelOrdinal: Int, programmeId: Long?) {
         val cell = programmeId?.let { id -> mutableState.value.rows.firstOrNull { it.channel.ordinal == channelOrdinal }?.cells?.firstOrNull { it.programmeId == id } }
-        val time = cell?.let { maxOf(it.startMillis, windowStart) } ?: focus?.timeMillis ?: clock()
+        // Arriving by Up/Down keeps the remembered time; Left/Right and paging take the cell's start.
+        val keep = verticalArrival == (channelOrdinal to programmeId)
+        verticalArrival = null
+        val time = when {
+            keep -> focus?.timeMillis ?: clock()
+            cell != null -> timeOfCell(cell)
+            else -> focus?.timeMillis ?: clock()
+        }
         focus = EpgFocus(channelOrdinal, programmeId, time)
         focusFlow.value = focus
         updateFocused()
     }
+
+    /**
+     * The time a focused cell stands for: now on the programme airing now (so Up/Down land on what is
+     * on, not on what ended a few minutes after the window's left edge), else where it starts (or the
+     * window's left edge when it began before it).
+     */
+    private fun timeOfCell(cell: EpgCell): Long {
+        val now = clock()
+        val inWindow = now >= windowStart && now < windowStart + windowMillis
+        return if (inWindow && now >= cell.startMillis && now < cell.stopMillis) now else maxOf(cell.startMillis, windowStart)
+    }
+
+    /**
+     * Up/Down: moves the remembered focus to the adjacent channel's programme at the remembered
+     * time (the one airing then, else the nearest), without changing that time, and returns it.
+     * Null at the first/last channel (the key is then left to the focus system, which leaves the
+     * grid). The UI then moves the real focus there.
+     */
+    fun moveVertical(delta: Int): EpgFocus? {
+        // From the remembered focus, not the key's cell: held keys outrun the real focus.
+        val from = focus?.channelOrdinal ?: return null
+        val rows = mutableState.value.rows
+        val index = rows.indexOfFirst { it.channel.ordinal == from }
+        if (index < 0) return null
+        val row = rows.getOrNull(index + delta) ?: return null
+        val time = (focus?.timeMillis ?: clock()).coerceIn(windowStart, windowStart + windowMillis - 1)
+        val cell = row.cells.firstOrNull { time >= it.startMillis && time < it.stopMillis }
+            ?: row.cells.minByOrNull { minOf(kotlin.math.abs(it.startMillis - time), kotlin.math.abs(it.stopMillis - time)) }
+        val target = EpgFocus(row.channel.ordinal, cell?.programmeId, time)
+        verticalArrival = target.channelOrdinal to target.programmeId
+        focus = target
+        focusFlow.value = target
+        updateFocused()
+        return target
+    }
+
+    /** The cell focus is moving to by Up/Down; its arrival keeps the remembered time. */
+    private var verticalArrival: Pair<Int, Long?>? = null
 
     /** Details of the focused cell; on a channel name (or "No guide data") the programme airing now. */
     private fun updateFocused() {
@@ -510,6 +585,7 @@ class EpgGridViewModel(
         val now = clock()
         val timing = timingOf(programme, now)
         val decision = if (timing == ProgrammeTiming.FUTURE) CatchupDecision.NotEligible else decide(channel, programme, now)
+        val inWindow = earliestStartingAtOrAfter(programmes[channelOrdinal].orEmpty(), programme.stopMillis) { it.startMillis }
         mutableState.update {
             it.copy(
                 details = ProgrammeDetails(
@@ -525,8 +601,36 @@ class EpgGridViewModel(
                     stopMillis = programme.stopMillis,
                     timing = timing,
                     catchupAvailable = timing == ProgrammeTiming.PAST && decision is CatchupDecision.PlayFromStart,
+                    next = inWindow?.let { NextProgramme(it.title, it.startMillis) },
+                    nextLoaded = inWindow != null,
                 ),
             )
+        }
+        if (inWindow == null) resolveNext(channel, programme)
+    }
+
+    /** The programme after [programme] is outside the loaded window: look it up and update the open details. */
+    private fun resolveNext(channel: LiveChannel, programme: ProgrammeEntity) {
+        viewModelScope.launch {
+            val ahead = try {
+                grid.gridForChannels(
+                    group.playlistId, group.groupOrdinal, channel.ordinal, channel.ordinal,
+                    programme.stopMillis, programme.stopMillis + NEXT_LOOKAHEAD_MILLIS,
+                ).filter { it.channelOrdinal == channel.ordinal }.map { it.programme }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch // the details just show no "Next" line
+            }
+            val next = earliestStartingAtOrAfter(ahead, programme.stopMillis) { it.startMillis }
+            mutableState.update { s ->
+                val d = s.details
+                if (d != null && d.channelOrdinal == channel.ordinal && d.programmeId == programme.id) {
+                    s.copy(details = d.copy(next = next?.let { NextProgramme(it.title, it.startMillis) }, nextLoaded = true))
+                } else {
+                    s
+                }
+            }
         }
     }
 
@@ -552,6 +656,7 @@ class EpgGridViewModel(
         programmeStopMillis = p.stopMillis,
         title = p.title,
         programmeId = p.id,
+        description = p.description,
     )
 
     // ---- time maths ----
@@ -597,5 +702,13 @@ class EpgGridViewModel(
         const val SLOT_MILLIS: Long = 30 * 60 * 1000L
         const val DEFAULT_WINDOW_SLOTS = 4
         const val MAX_DAYS_AHEAD = 2
+        private const val NEXT_LOOKAHEAD_MILLIS = 12 * 60 * 60 * 1000L
     }
 }
+
+/** The day to show after stepping [delta] days from [selected], or null when outside [min]..[max]. */
+fun dayStepTarget(selected: Int, min: Int, max: Int, delta: Int): Int? = (selected + delta).takeIf { it in min..max }
+
+/** The item starting earliest at or after [afterMillis] (the programme following a given one). */
+fun <T> earliestStartingAtOrAfter(items: List<T>, afterMillis: Long, start: (T) -> Long): T? =
+    items.filter { start(it) >= afterMillis }.minByOrNull(start)

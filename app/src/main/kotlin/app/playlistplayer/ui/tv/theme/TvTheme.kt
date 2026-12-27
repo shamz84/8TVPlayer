@@ -97,7 +97,7 @@ object TvDimens {
 /** Compact spacing tokens of the Live TV guide (U21, R37); tune on the device at 1080p and 4K. */
 object TvDensity {
     /** Share of the screen height taken by the details + preview area above the guide. */
-    const val DetailsFraction = 0.27f
+    const val DetailsFraction = 0.31f
 
     /** Share of the guide width taken by the logo / number / name column. */
     const val ChannelColumnFraction = 0.22f
@@ -107,7 +107,9 @@ object TvDensity {
     val RulerHeight = 20.dp
     val CellPadding = 6.dp
     val LogoSize = 28.dp
-    val GroupsPanelWidth = 128.dp
+
+    /** Wide enough for most group names on one line; longer ones wrap onto a second (see `GroupRow`). */
+    val GroupsPanelWidth = 200.dp
     val FocusBorderWidth = 2.dp
 
     /** Tighter than [TvDimens.ScreenPadding] (still overscan-safe on Fire TV, which reports no overscan). */
@@ -116,8 +118,13 @@ object TvDensity {
     /** Thinner focus border for dense guide cells (the cell colour changes too). */
     val CellFocusBorder = Border(
         border = BorderStroke(FocusBorderWidth, UiTokens.FocusBorder),
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(7.dp),
     )
 
-    val CellShape = RoundedCornerShape(4.dp)
+    /** Programme cells and rows (mockup: 14 px at 1080p = 7 dp). */
+    val CellShape = RoundedCornerShape(7.dp)
+
+    /** Guide and groups cards (mockup: 24 px = 12 dp) and the live preview (22 px = 11 dp). */
+    val CardShape = RoundedCornerShape(12.dp)
+    val PreviewShape = RoundedCornerShape(11.dp)
 }

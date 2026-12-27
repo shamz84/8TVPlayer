@@ -2,6 +2,10 @@ package app.playlistplayer.ui.mobile.onboarding
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +16,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.widthIn
@@ -21,6 +24,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -64,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.playlistplayer.R
 import app.playlistplayer.feature.onboarding.DriveIdValidation
+import app.playlistplayer.feature.onboarding.OnboardingError
 import app.playlistplayer.feature.onboarding.OnboardingPhase
 import app.playlistplayer.feature.onboarding.OnboardingStage
 import app.playlistplayer.feature.onboarding.OnboardingText
@@ -71,6 +78,7 @@ import app.playlistplayer.feature.onboarding.OnboardingUiState
 import app.playlistplayer.feature.onboarding.OnboardingViewModel
 import app.playlistplayer.feature.onboarding.SourceType
 import app.playlistplayer.feature.onboarding.StageStatus
+import app.playlistplayer.feature.onboarding.XtreamAvailability
 import app.playlistplayer.feature.onboarding.XtreamLinkResult
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.mobile.MobileDimens
@@ -90,6 +98,9 @@ object MobileOnboardingTags {
     const val XTREAM_SERVER = "mobile.onboarding.xtreamServer"
     const val XTREAM_USERNAME = "mobile.onboarding.xtreamUsername"
     const val XTREAM_PASSWORD = "mobile.onboarding.xtreamPassword"
+    const val ERROR_CARD = "mobile.onboarding.errorCard"
+    const val ERROR_DISMISS = "mobile.onboarding.errorDismiss"
+    const val ADD_ANOTHER = "mobile.onboarding.addAnother"
 }
 
 /**
@@ -100,6 +111,8 @@ object MobileOnboardingTags {
  *
  * @param onCancel set for "Add playlist" (Back / Cancel on the form closes it); null on first run,
  *   where Back on the form is left to the system (the app closes).
+ * @param onAddAnother when set, the finished state offers "Add another" next to "Open Live TV". The
+ *   host decides how to start a fresh form (a new [OnboardingViewModel] / the Add playlist route).
  */
 @Composable
 fun MobileOnboardingScreen(
@@ -108,6 +121,7 @@ fun MobileOnboardingScreen(
     onFinished: (playlistId: Long?) -> Unit,
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
+    onAddAnother: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state.phase == OnboardingPhase.Progress) { viewModel.onBack() }
@@ -133,7 +147,7 @@ fun MobileOnboardingScreen(
         ) {
             when (state.phase) {
                 OnboardingPhase.Form -> Form(state, isFirstRun, viewModel, onCancel)
-                OnboardingPhase.Progress, OnboardingPhase.Finished -> Progress(state, viewModel)
+                OnboardingPhase.Progress, OnboardingPhase.Finished -> Progress(state, viewModel, onAddAnother)
             }
         }
     }
@@ -145,7 +159,22 @@ private fun Form(state: OnboardingUiState, isFirstRun: Boolean, viewModel: Onboa
         text = stringResource(if (isFirstRun) R.string.onboarding_welcome_title else R.string.onboarding_add_title),
         style = MaterialTheme.typography.headlineMedium,
     )
-    Text(text = stringResource(R.string.onboarding_subtitle), style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted)
+    if (isFirstRun) {
+        WelcomeIntro()
+    } else {
+        Text(text = stringResource(R.string.onboarding_subtitle), style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted)
+    }
+
+    state.error?.let { ErrorCard(it, viewModel::dismissError) }
+
+    // Order follows the design: source tabs, then the source field, then the name.
+    SourceTypeSelector(state.sourceType, viewModel::onSourceTypeChanged)
+
+    when (state.sourceType) {
+        SourceType.DriveId -> DriveField(state, viewModel)
+        SourceType.M3uUrl -> M3uField(state, viewModel)
+        SourceType.Xtream -> XtreamLoginFields(state, viewModel)
+    }
 
     OutlinedTextField(
         value = state.name,
@@ -156,25 +185,8 @@ private fun Form(state: OnboardingUiState, isFirstRun: Boolean, viewModel: Onboa
         modifier = Modifier.fillMaxWidth().testTag(MobileOnboardingTags.NAME),
     )
 
-    SourceTypeSelector(state.sourceType, viewModel::onSourceTypeChanged)
-
-    when (state.sourceType) {
-        SourceType.DriveId -> DriveField(state, viewModel)
-        SourceType.M3uUrl -> M3uField(state, viewModel)
-        SourceType.Xtream -> XtreamLoginFields(state, viewModel)
-    }
-
     XtreamToggle(state, viewModel::onXtreamToggled)
     CuratedEpgToggle(state, viewModel::onCuratedEpgToggled)
-
-    state.error?.let { error ->
-        Text(
-            text = stringResource(OnboardingText.errorMessage(error)),
-            style = MaterialTheme.typography.bodyLarge,
-            color = UiTokens.Error,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-        )
-    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
         val continueDescription = stringResource(
@@ -192,6 +204,55 @@ private fun Form(state: OnboardingUiState, isFirstRun: Boolean, viewModel: Onboa
             TextButton(onClick = onCancel, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
                 Text(stringResource(R.string.common_cancel))
             }
+        }
+    }
+}
+
+/** First-run welcome copy and the three reassurances. */
+@Composable
+private fun WelcomeIntro() {
+    Text(text = stringResource(R.string.p4_onb_welcome_body), style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted)
+    Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+        listOf(R.string.p4_onb_bullet_never_merged, R.string.p4_onb_bullet_manage, R.string.p4_onb_bullet_curated).forEach { bullet ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(UiTokens.Accent))
+                Text(stringResource(bullet), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+@StringRes
+private fun errorTitle(error: OnboardingError): Int = when (error) {
+    OnboardingError.NotFoundOrNotShared -> R.string.p4_onb_error_title_not_found_or_not_shared
+    OnboardingError.NotShared -> R.string.p4_onb_error_title_not_shared
+    OnboardingError.QuotaExceeded -> R.string.p4_onb_error_title_quota_exceeded
+    OnboardingError.Network -> R.string.p4_onb_error_title_network
+    OnboardingError.InvalidInput -> R.string.p4_onb_error_title_invalid_input
+    OnboardingError.AccountExpired -> R.string.p4_onb_error_title_account_expired
+    OnboardingError.CredentialsRejected -> R.string.onboarding_error_title_credentials_rejected
+    OnboardingError.ConnectionLimit -> R.string.onboarding_error_title_connection_limit
+    OnboardingError.Other -> R.string.p4_onb_error_title_other
+}
+
+/** Error card: title, explanation and Dismiss (announced when it appears). */
+@Composable
+private fun ErrorCard(error: OnboardingError, onDismiss: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = UiTokens.Error.copy(alpha = 0.14f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, UiTokens.Error.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .testTag(MobileOnboardingTags.ERROR_CARD)
+            .semantics { liveRegion = LiveRegionMode.Assertive },
+    ) {
+        Column(modifier = Modifier.padding(UiTokens.SpaceM), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+            Text(stringResource(errorTitle(error)), style = MaterialTheme.typography.titleMedium, color = UiTokens.Error)
+            Text(stringResource(OnboardingText.errorMessage(error)), style = MaterialTheme.typography.bodyMedium)
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileOnboardingTags.ERROR_DISMISS),
+            ) { Text(stringResource(R.string.p4_onb_error_dismiss)) }
         }
     }
 }
@@ -391,8 +452,18 @@ private fun M3uField(state: OnboardingUiState, viewModel: OnboardingViewModel) {
 @Composable
 private fun XtreamToggle(state: OnboardingUiState, onToggle: (Boolean) -> Unit) {
     ListItem(
-        headlineContent = { Text(stringResource(R.string.onboarding_xtream_title)) },
-        supportingContent = { Text(stringResource(OnboardingText.xtreamExplanation(state))) },
+        headlineContent = { Text(stringResource(R.string.p4_onb_xtream_title)) },
+        supportingContent = {
+            Text(
+                stringResource(
+                    if (state.xtreamAvailability == XtreamAvailability.NotXtreamShaped) {
+                        OnboardingText.xtreamExplanation(state)
+                    } else {
+                        R.string.p4_onb_xtream_subtitle
+                    },
+                ),
+            )
+        },
         // Display only; the whole row is the toggle target (with switch semantics).
         trailingContent = { Switch(checked = state.xtreamEnabled, onCheckedChange = null, enabled = state.xtreamToggleEnabled) },
         colors = ListItemDefaults.colors(containerColor = UiTokens.Surface),
@@ -413,7 +484,7 @@ private fun CuratedEpgToggle(state: OnboardingUiState, onToggle: (Boolean) -> Un
     ListItem(
         headlineContent = { Text(stringResource(R.string.onboarding_epg_title)) },
         supportingContent = {
-            Text(stringResource(if (state.useCuratedEpg) R.string.onboarding_epg_on else R.string.onboarding_epg_off))
+            Text(stringResource(if (state.useCuratedEpg) R.string.p4_onb_epg_subtitle else R.string.onboarding_epg_off))
         },
         trailingContent = { Switch(checked = state.useCuratedEpg, onCheckedChange = null) },
         colors = ListItemDefaults.colors(containerColor = UiTokens.Surface),
@@ -425,20 +496,23 @@ private fun CuratedEpgToggle(state: OnboardingUiState, onToggle: (Boolean) -> Un
 }
 
 @Composable
-private fun Progress(state: OnboardingUiState, viewModel: OnboardingViewModel) {
-    Text(text = stringResource(R.string.onboarding_progress_title, state.effectiveName), style = MaterialTheme.typography.headlineMedium)
-    if (!state.allStagesTerminal && state.error == null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM), verticalAlignment = Alignment.CenterVertically) {
+private fun Progress(state: OnboardingUiState, viewModel: OnboardingViewModel, onAddAnother: (() -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM), verticalAlignment = Alignment.CenterVertically) {
+        if (!state.allStagesTerminal && state.error == null) {
             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-            Text(
-                text = stringResource(R.string.onboarding_please_wait),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            )
         }
+        Text(text = stringResource(R.string.onboarding_progress_title, state.effectiveName), style = MaterialTheme.typography.headlineMedium)
+    }
+    if (!state.allStagesTerminal && state.error == null) {
+        Text(
+            text = stringResource(R.string.onboarding_please_wait),
+            style = MaterialTheme.typography.bodyLarge,
+            color = UiTokens.OnSurfaceMuted,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
-        OnboardingStage.entries.forEach { stage -> StageRow(stage, state.stages[stage] ?: StageStatus.Pending) }
+        OnboardingStage.entries.forEachIndexed { index, stage -> StageRow(index + 1, stage, state.stages[stage] ?: StageStatus.Pending) }
     }
     if (state.canContinue) {
         Text(stringResource(R.string.onboarding_channels_ready), style = MaterialTheme.typography.bodyLarge)
@@ -446,20 +520,19 @@ private fun Progress(state: OnboardingUiState, viewModel: OnboardingViewModel) {
     if (state.xtreamTurnedOff) {
         Text(stringResource(R.string.onboarding_xtream_turned_off), style = MaterialTheme.typography.bodyLarge, color = UiTokens.Warning)
     }
-    state.error?.let { error ->
-        Text(
-            text = stringResource(OnboardingText.errorMessage(error)),
-            style = MaterialTheme.typography.bodyLarge,
-            color = UiTokens.Warning,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
+    state.error?.let { error -> ErrorCard(error, viewModel::dismissError) }
     Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
         Button(
             onClick = { viewModel.continueToApp() },
             enabled = state.canContinue,
             modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileOnboardingTags.START_WATCHING),
-        ) { Text(stringResource(R.string.onboarding_start_watching)) }
+        ) { Text(stringResource(R.string.p4_onb_open_live_tv)) }
+        if (state.canContinue && onAddAnother != null) {
+            OutlinedButton(
+                onClick = onAddAnother,
+                modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileOnboardingTags.ADD_ANOTHER),
+            ) { Text(stringResource(R.string.p4_onb_add_another)) }
+        }
         if (!state.canContinue) {
             OutlinedButton(onClick = { viewModel.onBack() }, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
                 Text(stringResource(R.string.common_cancel))
@@ -468,28 +541,58 @@ private fun Progress(state: OnboardingUiState, viewModel: OnboardingViewModel) {
     }
 }
 
+@StringRes
+private fun stageCaption(stage: OnboardingStage): Int = when (stage) {
+    OnboardingStage.Playlist -> R.string.p4_onb_stage_playlist_caption
+    OnboardingStage.Channels -> R.string.p4_onb_stage_channels_caption
+    OnboardingStage.Catalog -> R.string.p4_onb_stage_catalog_caption
+    OnboardingStage.Guide -> R.string.p4_onb_stage_guide_caption
+}
+
+/** One stage: numbered mark, name, a caption of what it is doing, and a progress bar. */
 @Composable
-private fun StageRow(stage: OnboardingStage, status: StageStatus) {
+private fun StageRow(number: Int, stage: OnboardingStage, status: StageStatus) {
     val name = stringResource(OnboardingText.stageName(stage))
     val statusText = stringResource(OnboardingText.stageStatus(status))
     val description = stringResource(R.string.onboarding_stage_description, name, statusText)
-    val (glyph, color) = when (status) {
-        StageStatus.Pending -> "○" to UiTokens.OnSurfaceMuted
-        StageStatus.Running -> "◐" to UiTokens.Accent
-        StageStatus.Done -> "✓" to UiTokens.Success
+    val caption = if (status == StageStatus.Running) stringResource(stageCaption(stage)) else statusText
+    val (mark, color) = when (status) {
+        StageStatus.Pending -> number.toString() to UiTokens.OnSurfaceMuted
+        StageStatus.Running -> number.toString() to UiTokens.Accent
+        StageStatus.Done -> "✓" to UiTokens.OnAccent
         StageStatus.Skipped -> "–" to UiTokens.OnSurfaceMuted
         StageStatus.Failed -> "✕" to UiTokens.Error
     }
+    val markBackground = if (status == StageStatus.Done) UiTokens.Accent else UiTokens.SurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(UiTokens.Surface, MaterialTheme.shapes.large)
+            .padding(UiTokens.SpaceM)
             .sizeIn(minHeight = MobileDimens.MinTouchTarget)
             .semantics(mergeDescendants = true) { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM),
     ) {
-        Text(glyph, style = MaterialTheme.typography.titleLarge, color = color, modifier = Modifier.width(28.dp))
-        Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(statusText, style = MaterialTheme.typography.bodyLarge, color = color)
+        Box(Modifier.size(28.dp).clip(CircleShape).background(markBackground), contentAlignment = Alignment.Center) {
+            Text(mark, style = MaterialTheme.typography.labelLarge, color = color)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = if (status == StageStatus.Failed) UiTokens.Error else UiTokens.OnSurfaceMuted)
+            when (status) {
+                StageStatus.Running -> LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = UiTokens.Accent,
+                    trackColor = UiTokens.SurfaceVariant,
+                )
+                else -> LinearProgressIndicator(
+                    progress = { if (status == StageStatus.Done) 1f else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = UiTokens.Accent,
+                    trackColor = UiTokens.SurfaceVariant,
+                )
+            }
+        }
     }
 }

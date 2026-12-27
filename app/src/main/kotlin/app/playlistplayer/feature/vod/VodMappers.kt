@@ -66,7 +66,16 @@ data class CatalogTitle(
         posterUrl = posterUrl,
         bestQuality = bestQuality,
         versionCount = title.versions.size,
+        genre = genre,
     )
+
+    /** First non-blank provider genre among the versions (series carry it; movies need get_vod_info). */
+    val genre: String?
+        get() = title.versions.firstNotNullOfOrNull { meta[it.item.id]?.genre?.trim()?.takeIf(String::isNotEmpty) }
+
+    /** First non-blank provider plot among the versions. */
+    val plot: String?
+        get() = title.versions.firstNotNullOfOrNull { meta[it.item.id]?.plot?.trim()?.takeIf(String::isNotEmpty) }
 }
 
 /** One browse card = one merged title (R13). */
@@ -80,6 +89,16 @@ data class VodCard(
     val posterUrl: String?,
     val bestQuality: QualityTier?,
     val versionCount: Int,
+    /** Watched (movies: marked or played through). Filled by the browse view model; defaults off. */
+    val watched: Boolean = false,
+    /** In the user's favourites. Filled by the browse view model. */
+    val favourite: Boolean = false,
+    /** Saved progress 0..1 of an unfinished movie, when any. */
+    val progressFraction: Float? = null,
+    /** Provider genre, when the catalog row carries one. */
+    val genre: String? = null,
+    /** Length in whole minutes when known (from saved progress); null otherwise. */
+    val durationMinutes: Int? = null,
 )
 
 internal object VodMappers {

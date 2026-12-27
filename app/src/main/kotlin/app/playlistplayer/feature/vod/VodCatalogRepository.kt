@@ -59,6 +59,17 @@ class VodCatalogRepository(
     suspend fun page(playlistId: Long, kind: VodKind, sort: VodSort, hidden: Set<String>, offset: Int, limit: Int): List<VodCard> =
         index.page(playlistId, kind, sort.order, hidden, offset, limit).map(VodTitleEntity::card)
 
+    /**
+     * Visible titles whose name contains every word of [query] (case, accents and punctuation ignored),
+     * in [sort] order. A query with no letters or digits matches nothing.
+     */
+    suspend fun search(playlistId: Long, kind: VodKind, query: String, sort: VodSort, hidden: Set<String>, offset: Int, limit: Int): List<VodCard> =
+        index.search(playlistId, kind, TitleTokenizer.normalize(query), sort.order, hidden, offset, limit).map(VodTitleEntity::card)
+
+    /** Number of visible titles [search] finds for [query]. */
+    suspend fun searchCount(playlistId: Long, kind: VodKind, query: String, hidden: Set<String>): Int =
+        index.searchCount(playlistId, kind, TitleTokenizer.normalize(query), hidden)
+
     /** Visible titles among [keys], by key. */
     suspend fun cards(playlistId: Long, kind: VodKind, keys: Collection<String>, hidden: Set<String>): Map<String, VodCard> =
         if (keys.isEmpty()) emptyMap() else index.titles(playlistId, kind, keys, hidden).associate { it.titleKey to it.card() }

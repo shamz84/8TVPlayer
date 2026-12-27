@@ -268,6 +268,8 @@ class PlaylistRepositoryTest {
         vm.dismissMessage()
         vm.refresh(id)
         assertThat(vm.state.first { it.message != null }.message).isEqualTo(PlaylistMessage.RefreshQueued(id))
+        // A refresh the user starts must download the file, not trust the stored fingerprint (R49).
+        assertThat(env.scheduler.calls).contains("refreshForced:$id")
     }
 
     /** A catalog generation with one movie, an account status, and one provider + one override programme. */

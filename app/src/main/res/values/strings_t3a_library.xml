@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TV Home: hero, key hints, dialogs -->
+    <string name="t3a_home_hint_key_ok">OK</string>
+    <string name="t3a_home_hint_play">Play</string>
+    <string name="t3a_home_hint_key_info">Info</string>
+    <string name="t3a_home_hint_details">Details</string>
+    <string name="t3a_home_hint_key_back">Back</string>
+    <string name="t3a_home_hint_exit">Exit</string>
+    <string name="t3a_home_watch">Watch</string>
+    <string name="t3a_home_open">Open</string>
+    <string name="t3a_home_info">Info</string>
+    <string name="t3a_home_close">Close</string>
+    <string name="t3a_home_info_close_hint">Press Back or Info to close</string>
+    <string name="t3a_home_open_page">Open details page</string>
+    <string name="t3a_home_resume_body">You stopped at %1$d%%. Resume, or start from the beginning?</string>
+    <string name="t3a_home_blurb_continue">You are %1$d%% through. Press OK to resume or start over.</string>
+    <string name="t3a_home_blurb_title">Press OK to open %1$s: play it, see its versions or mark it watched.</string>
+    <string name="t3a_home_blurb_channel">Live now in %1$s. Press OK to start watching.</string>
+    <string name="t3a_home_blurb_group">%1$d channels. Press OK to open the programme guide for this group.</string>
+    <string name="t3a_home_kicker_live_group">Live group</string>
+
+    <!-- Shared kinds and progress wording -->
+    <string name="t3a_kind_movie">Movie</string>
+    <string name="t3a_kind_tv_show">TV show</string>
+    <string name="t3a_time_left_hm">%1$d h %2$d min left</string>
+    <string name="t3a_time_left_m">%1$d min left</string>
+    <string name="t3a_up_next">Up next: S%1$d E%2$d</string>
+    <string name="t3a_episode_in_progress">S%1$d E%2$d</string>
+    <string name="t3a_favourite_badge">Favourite</string>
+
+    <!-- Library card menu -->
+    <string name="t3a_menu_options">Options</string>
+</resources>

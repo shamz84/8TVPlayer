@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +31,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,19 +72,21 @@ import app.playlistplayer.feature.epg.ProgrammeDetails
 import app.playlistplayer.feature.epg.ProgrammeTiming
 import app.playlistplayer.feature.live.CatchupRequest
 import app.playlistplayer.feature.live.LiveChannel
+import app.playlistplayer.ui.common.GuideRuler
 import app.playlistplayer.ui.common.UiTokens
+import app.playlistplayer.ui.common.rememberGuideDateFormatter
 import app.playlistplayer.ui.tv.components.TvButton
 import app.playlistplayer.ui.tv.components.TvEmptyState
 import app.playlistplayer.ui.tv.components.TvErrorState
 import app.playlistplayer.ui.tv.components.TvLoadingState
 import app.playlistplayer.ui.tv.theme.TvDebugColors
 import app.playlistplayer.ui.tv.theme.TvDensity
-import app.playlistplayer.ui.tv.theme.TvDimens
 import app.playlistplayer.ui.tv.theme.debugTint
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import app.playlistplayer.ui.common.rememberTimeFormatter
@@ -90,6 +95,8 @@ object EpgTags {
     const val GRID = "epg.grid"
     const val DAYS = "epg.days"
     const val NOW_LINE = "epg.nowLine"
+    const val NOW_PILL = "epg.nowPill"
+    const val DAY_DIVIDER = "epg.dayDivider"
     fun channel(ordinal: Int) = "epg.channel.$ordinal"
 }
 
@@ -144,8 +151,19 @@ fun EpgGridScreen(
         }
     }
 
-    if (!state.emptyGroup && !state.loadFailed && state.rows.isNotEmpty()) {
-        Box(modifier = modifier.fillMaxSize()) { Grid(state, viewModel, title, autoFocus, focusRequest, onOpenGroups) }
+    if (!state.emptyGroup && state.rows.isNotEmpty()) {
+        // R50: the channels stay listed (and playable) while programmes load, or after they failed to.
+        Box(modifier = modifier.fillMaxSize()) {
+            Grid(state, viewModel, title, autoFocus, focusRequest, onOpenGroups)
+            if (state.loadFailed) {
+                Text(
+                    text = stringResource(R.string.epg_load_failed_retrying),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = UiTokens.Warning,
+                    modifier = Modifier.align(Alignment.BottomCenter).background(UiTokens.Surface).padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
     } else {
         Column(modifier = modifier.fillMaxSize()) {
             // The grid shows the group in its ruler; the states show it above.
@@ -159,10 +177,13 @@ fun EpgGridScreen(
     }
 
     state.airingChoice?.let { choice ->
-        AiringChoiceDialog(choice, onWatchLive = viewModel::chooseWatchLive, onRestart = viewModel::chooseRestart, onDismiss = viewModel::dismissChoice)
+        val startMillis = state.rows.firstOrNull { it.channel.ordinal == choice.channelOrdinal }
+            ?.cells?.firstOrNull { it.programmeId == choice.programmeId }?.startMillis
+        AiringChoiceDialog(choice, startMillis, onWatchLive = viewModel::chooseWatchLive, onRestart = viewModel::chooseRestart, onDismiss = viewModel::dismissChoice)
     }
     state.details?.let { details ->
-        DetailsDialog(details, onPlay = viewModel::playFromDetails, onDismiss = viewModel::dismissDetails)
+        val number = state.rows.firstOrNull { it.channel.ordinal == details.channelOrdinal }?.number
+        DetailsDialog(details, number, onPlay = viewModel::playFromDetails, onDismiss = viewModel::dismissDetails)
     }
 }
 
@@ -205,11 +226,30 @@ private fun Grid(
     val windowStart = state.windowStartMillis
     val windowEnd = state.windowEndMillis
     val windowMillis = (windowEnd - windowStart).coerceAtLeast(1)
+    val dateFormat = rememberGuideDateFormatter()
+    val nowPill = GuideRuler.nowPill(state.nowMillis, windowStart, windowEnd)
 
     val latest by rememberUpdatedState(state)
     val auto by rememberUpdatedState(autoFocus)
     val openGroups by rememberUpdatedState(onOpenGroups)
     var handledRequest by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    // Up/Down keep the remembered time: the neighbouring channel's programme at that time takes focus
+    // (the focus system would pick by cell centres, which drifts and can skip a channel).
+    val moveVertical = remember(viewModel, listState, focusRequester) {
+        { delta: Int ->
+            val target = viewModel.moveVertical(delta)
+            if (target != null) {
+                scope.launch {
+                    val index = latest.rows.indexOfFirst { it.channel.ordinal == target.channelOrdinal }
+                    if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+                    withFrameNanos { }
+                    runCatching { focusRequester.requestFocus() }
+                }
+            }
+            target != null
+        }
+    }
 
     // Restore the remembered programme when the window changes or the screen is shown again, and
     // move focus there when requested.
@@ -246,22 +286,49 @@ private fun Grid(
             RowGeometry(windowStart, windowEnd, dpPerMs, channelColumn, timelineWidth, state.canPageBack, state.canPageForward)
         }
         Column {
-            // Time ruler: group name over the channel column, slot times over the timeline.
+            // Time ruler: group name, the day and (when now is off screen) a now pill over the channel
+            // column; slot times over the timeline, with the date at each midnight.
             Row(modifier = Modifier.height(TvDensity.RulerHeight).debugTint(TvDebugColors.Ruler), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = UiTokens.Accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
                     modifier = Modifier.width(channelColumn + TvDensity.GuideRowGap).padding(end = UiTokens.SpaceS),
-                )
+                ) {
+                    Text(
+                        text = title.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = UiTokens.Accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = dateFormat.format(GuideRuler.dateOf(windowStart)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = UiTokens.OnBackground,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (nowPill != GuideRuler.NowPill.NONE) {
+                        val now = stringResource(R.string.epg_now)
+                        Text(
+                            text = if (nowPill == GuideRuler.NowPill.EARLIER) "‹ $now" else "$now ›",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.testTag(EpgTags.NOW_PILL).background(UiTokens.Error, TvDensity.CellShape).padding(horizontal = UiTokens.SpaceXs),
+                        )
+                    }
+                }
                 Box(Modifier.width(timelineWidth).fillMaxHeight()) {
                     state.slots.forEach { slot ->
+                        val midnight = GuideRuler.isMidnight(slot)
                         Text(
-                            text = time(slot),
+                            text = if (midnight) dateFormat.format(GuideRuler.dateOf(slot)) else time(slot),
                             style = MaterialTheme.typography.labelSmall,
-                            color = UiTokens.OnSurfaceMuted,
+                            color = if (midnight) UiTokens.OnBackground else UiTokens.OnSurfaceMuted,
+                            fontWeight = if (midnight) FontWeight.SemiBold else null,
+                            maxLines = 1,
                             modifier = Modifier.offset(x = ((slot - windowStart) * dpPerMs).dp).padding(start = UiTokens.SpaceXs),
                         )
                     }
@@ -281,9 +348,21 @@ private fun Grid(
                             focusRequester = focusRequester,
                             time = time,
                             viewModel = viewModel,
+                            moveVertical = moveVertical,
                             onOpenGroups = { openGroups() },
                         )
                     }
+                }
+                // A new day starts here: a soft divider through every row.
+                state.slots.filter { it > windowStart && GuideRuler.isMidnight(it) }.forEach { slot ->
+                    Box(
+                        modifier = Modifier
+                            .offset(x = channelColumn + TvDensity.GuideRowGap + ((slot - windowStart) * dpPerMs).dp)
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(UiTokens.Accent.copy(alpha = 0.45f))
+                            .testTag(EpgTags.DAY_DIVIDER),
+                    )
                 }
                 if (state.showNowLine) {
                     Box(
@@ -319,6 +398,7 @@ private fun GuideRow(
     focusRequester: FocusRequester,
     time: (Long) -> String,
     viewModel: EpgGridViewModel,
+    moveVertical: (Int) -> Boolean,
     onOpenGroups: () -> Unit,
 ) {
     val ordinal = row.channel.ordinal
@@ -338,7 +418,13 @@ private fun GuideRow(
     }
     Row(
         horizontalArrangement = Arrangement.spacedBy(TvDensity.GuideRowGap),
-        modifier = Modifier.height(TvDensity.GuideRowHeight).semantics { contentDescription = "${row.number} ${row.channel.name}" },
+        // A focus group per channel: Up/Down first pick the next row, then a cell inside it. Without
+        // it focus search ranked every cell of every row by the distance between centres, so a long
+        // programme could skip the next channel for a row below whose cell was centred under it.
+        modifier = Modifier
+            .height(TvDensity.GuideRowHeight)
+            .focusGroup()
+            .semantics { contentDescription = "${row.number} ${row.channel.name}" },
     ) {
         // Channel: logo, number and name; OK watches the channel live, Left opens the groups.
         ChannelCell(
@@ -376,7 +462,7 @@ private fun GuideRow(
                             placeholderFocused = it.isFocused
                             if (it.isFocused) viewModel.onFocus(ordinal, null)
                         }
-                        .pagingKeys(atStart = true, atEnd = true, geometry = geometry, viewModel = viewModel, onMenu = onOpenGroups),
+                        .pagingKeys(atStart = true, atEnd = true, geometry = geometry, viewModel = viewModel, moveVertical = moveVertical, onMenu = onOpenGroups),
                     onClick = { viewModel.selectChannel(ordinal) },
                     onLongClick = null,
                 )
@@ -391,6 +477,7 @@ private fun GuideRow(
                         focusRequester = focusRequester,
                         time = time,
                         viewModel = viewModel,
+                        moveVertical = moveVertical,
                         onOpenGroups = onOpenGroups,
                     )
                 }
@@ -408,6 +495,7 @@ private fun ProgrammeCell(
     focusRequester: FocusRequester,
     time: (Long) -> String,
     viewModel: EpgGridViewModel,
+    moveVertical: (Int) -> Boolean,
     onOpenGroups: () -> Unit,
 ) {
     val start = maxOf(cell.startMillis, geometry.windowStart)
@@ -417,6 +505,7 @@ private fun ProgrammeCell(
         subtitle = "${time(cell.startMillis)} – ${time(cell.stopMillis)}",
         timing = cell.timing,
         catchup = cell.catchup,
+        dimmed = GuideRuler.isDimmed(cell.timing, cell.catchup),
         modifier = Modifier
             .offset(x = ((start - geometry.windowStart) * geometry.dpPerMs).dp)
             .width((((end - start) * geometry.dpPerMs).dp - TvDensity.GuideRowGap).coerceAtLeast(6.dp))
@@ -428,6 +517,7 @@ private fun ProgrammeCell(
                 atEnd = cell.stopMillis >= geometry.windowEnd,
                 geometry = geometry,
                 viewModel = viewModel,
+                moveVertical = moveVertical,
                 onInfo = { viewModel.showDetails(ordinal, cell.programmeId) },
                 onMenu = onOpenGroups,
             ),
@@ -436,12 +526,16 @@ private fun ProgrammeCell(
     )
 }
 
-/** Left on the first cell / Right on the last cell pages in time; Info opens details; Menu the groups. */
+/**
+ * Left on the first cell / Right on the last cell pages in time; Up/Down move to the neighbouring
+ * channel at the remembered time; Info opens details; Menu the groups.
+ */
 private fun Modifier.pagingKeys(
     atStart: Boolean,
     atEnd: Boolean,
     geometry: RowGeometry,
     viewModel: EpgGridViewModel,
+    moveVertical: (Int) -> Boolean,
     onInfo: (() -> Unit)? = null,
     onMenu: () -> Unit,
 ): Modifier = onPreviewKeyEvent { event ->
@@ -459,6 +553,8 @@ private fun Modifier.pagingKeys(
         } else {
             false
         }
+        AndroidKeyEvent.KEYCODE_DPAD_UP -> moveVertical(-1)
+        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> moveVertical(1)
         AndroidKeyEvent.KEYCODE_INFO -> {
             onInfo?.invoke()
             onInfo != null
@@ -511,7 +607,11 @@ private fun GuideCell(
     modifier: Modifier,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    dimmed: Boolean = false,
 ) {
+    // A past programme with no archive reads as unavailable, until focus reaches it.
+    var hasFocus by remember { mutableStateOf(false) }
+    val dim = dimmed && !hasFocus
     val container = when (timing) {
         ProgrammeTiming.AIRING -> UiTokens.SurfaceVariant
         ProgrammeTiming.PAST -> UiTokens.GuidePast
@@ -521,45 +621,70 @@ private fun GuideCell(
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.semantics {
-            contentDescription = listOfNotNull(title, subtitle, if (catchup) catchupDescription else null).joinToString(", ")
-        },
+        modifier = modifier
+            .onFocusChanged { hasFocus = it.hasFocus }
+            .semantics { contentDescription = listOfNotNull(title, subtitle, if (catchup) catchupDescription else null).joinToString(", ") },
         shape = ClickableSurfaceDefaults.shape(TvDensity.CellShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = container,
-            focusedContainerColor = UiTokens.SurfaceFocused,
+            // Mockup: the focused programme is accent-filled with a white ring and 1.06x scale.
+            focusedContainerColor = UiTokens.Accent,
             contentColor = UiTokens.OnBackground,
-            focusedContentColor = UiTokens.OnBackground,
+            focusedContentColor = UiTokens.OnAccent,
         ),
         border = ClickableSurfaceDefaults.border(focusedBorder = TvDensity.CellFocusBorder),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = UiTokens.FocusScale),
     ) {
         Column(
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxSize().padding(horizontal = TvDensity.CellPadding),
+            modifier = Modifier.fillMaxSize().padding(horizontal = TvDensity.CellPadding).then(if (dim) Modifier.alpha(DIMMED_ALPHA) else Modifier),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
-                if (catchup) Text(text = CATCHUP_ICON, color = UiTokens.Accent, style = MaterialTheme.typography.bodyMedium)
-                Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            // Catch-up programmes carry the replay mark after the time (mockup).
+            subtitle?.let {
+                Text(
+                    text = if (catchup) "$it $CATCHUP_ICON" else it,
+                    maxLines = 1,
+                    color = if (hasFocus) UiTokens.OnAccent.copy(alpha = 0.85f) else UiTokens.OnSurfaceMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
-            subtitle?.let { Text(text = it, maxLines = 1, color = UiTokens.OnSurfaceMuted, style = MaterialTheme.typography.labelSmall) }
         }
     }
 }
 
+/** Catch-up prompt for the airing programme (mockup): start from the beginning, watch live, or cancel. */
 @Composable
-private fun AiringChoiceDialog(choice: AiringChoice, onWatchLive: () -> Unit, onRestart: () -> Unit, onDismiss: () -> Unit) {
+private fun AiringChoiceDialog(choice: AiringChoice, startMillis: Long?, onWatchLive: () -> Unit, onRestart: () -> Unit, onDismiss: () -> Unit) {
+    val time = rememberTimeFormatter()
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.background(UiTokens.Surface, TvDimens.Shape).padding(UiTokens.SpaceXl),
-            verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceM),
+            modifier = Modifier
+                .widthIn(max = 450.dp)
+                .background(UiTokens.Surface, TvDensity.CardShape)
+                .padding(horizontal = 26.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
         ) {
-            Text(text = choice.title ?: stringResource(R.string.epg_untitled), style = MaterialTheme.typography.titleLarge, color = UiTokens.OnBackground)
-            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM)) {
-                TvButton(text = stringResource(R.string.epg_watch_live), onClick = onWatchLive, modifier = Modifier.focusRequester(focus))
-                if (choice.canRestart) TvButton(text = stringResource(R.string.epg_restart), onClick = onRestart)
-                TvButton(text = stringResource(R.string.epg_close), onClick = onDismiss)
+            Text(
+                text = choice.title ?: stringResource(R.string.epg_untitled),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = UiTokens.OnBackground,
+            )
+            Text(
+                text = if (startMillis != null) stringResource(R.string.t1_catchup_body, time(startMillis)) else stringResource(R.string.t1_catchup_body_unknown),
+                style = MaterialTheme.typography.bodyMedium,
+                color = UiTokens.OnSurfaceMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS), modifier = Modifier.padding(top = UiTokens.SpaceS)) {
+                if (choice.canRestart) {
+                    TvButton(text = stringResource(R.string.t1_catchup_start), onClick = onRestart, modifier = Modifier.focusRequester(focus))
+                    TvButton(text = stringResource(R.string.epg_watch_live), onClick = onWatchLive)
+                } else {
+                    TvButton(text = stringResource(R.string.epg_watch_live), onClick = onWatchLive, modifier = Modifier.focusRequester(focus))
+                }
+                TvButton(text = stringResource(R.string.common_cancel), onClick = onDismiss)
             }
         }
     }
@@ -567,31 +692,72 @@ private fun AiringChoiceDialog(choice: AiringChoice, onWatchLive: () -> Unit, on
 }
 
 @Composable
-private fun DetailsDialog(details: ProgrammeDetails, onPlay: () -> Unit, onDismiss: () -> Unit) {
+private fun DetailsDialog(details: ProgrammeDetails, channelNumber: Int?, onPlay: () -> Unit, onDismiss: () -> Unit) {
     val time = rememberTimeFormatter()
+    val dateFormat = rememberGuideDateFormatter()
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.widthIn(max = 720.dp).background(UiTokens.Surface, TvDimens.Shape).padding(UiTokens.SpaceXl),
+            modifier = Modifier
+                .widthIn(max = 490.dp)
+                .onPreviewKeyEvent { event ->
+                    // Info toggles the dialog closed (mockup: "Press Back or Info to close").
+                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_INFO) {
+                        onDismiss()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .background(UiTokens.Surface, TvDensity.CardShape)
+                .padding(horizontal = 26.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
         ) {
-            Text(text = details.title ?: stringResource(R.string.epg_untitled), style = MaterialTheme.typography.titleLarge, color = UiTokens.OnBackground)
-            details.subTitle?.let { Text(text = it, color = UiTokens.OnBackground) }
-            val timing = when (details.timing) {
+            val status = when (details.timing) {
                 ProgrammeTiming.AIRING -> stringResource(R.string.epg_details_airing)
                 ProgrammeTiming.FUTURE -> stringResource(R.string.epg_details_upcoming)
-                ProgrammeTiming.PAST -> null
+                ProgrammeTiming.PAST -> stringResource(if (details.catchupAvailable) R.string.livetv_catchup_badge else R.string.t1_status_ended)
             }
+            // "<channel> · Ch N · <range> · <status>"
             Text(
-                text = listOfNotNull(details.channelName, "${time(details.startMillis)} – ${time(details.stopMillis)}", details.episodeNum, timing).joinToString(" · "),
+                text = listOfNotNull(
+                    details.channelName,
+                    channelNumber?.let { stringResource(R.string.t1_channel_short, it) },
+                    listOfNotNull(
+                        GuideRuler.datePrefix(details.startMillis, System.currentTimeMillis(), dateFormat),
+                        "${time(details.startMillis)} – ${time(details.stopMillis)}",
+                    ).joinToString(" · "),
+                    details.episodeNum,
+                    status,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
                 color = UiTokens.OnSurfaceMuted,
             )
+            Text(
+                text = details.title ?: stringResource(R.string.epg_untitled),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = UiTokens.OnBackground,
+            )
+            details.subTitle?.let { Text(text = it, color = UiTokens.OnBackground) }
             if (details.categories.isNotEmpty()) Text(text = details.categories.joinToString(", "), color = UiTokens.OnSurfaceMuted)
-            details.description?.let { Text(text = it, color = UiTokens.OnBackground, maxLines = 8, overflow = TextOverflow.Ellipsis) }
+            details.description?.let {
+                Text(text = it, style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted, maxLines = 8, overflow = TextOverflow.Ellipsis)
+            }
             if (details.timing == ProgrammeTiming.PAST && !details.catchupAvailable) {
                 Text(text = stringResource(R.string.epg_details_not_available), color = UiTokens.OnSurfaceMuted)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM), modifier = Modifier.padding(top = UiTokens.SpaceS)) {
+            if (details.nextLoaded) {
+                Text(
+                    text = details.next?.let {
+                        stringResource(R.string.t1_details_next, it.title ?: stringResource(R.string.epg_untitled), time(it.startMillis))
+                    } ?: stringResource(R.string.t1_details_last),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UiTokens.OnSurfaceMuted,
+                )
+            }
+            Text(text = stringResource(R.string.t1_details_close_hint), style = MaterialTheme.typography.labelSmall, color = UiTokens.OnSurfaceMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM), modifier = Modifier.padding(top = UiTokens.SpaceXs)) {
                 if (details.catchupAvailable) {
                     TvButton(text = stringResource(R.string.epg_play_from_start), onClick = onPlay, modifier = Modifier.focusRequester(focus))
                     TvButton(text = stringResource(R.string.epg_close), onClick = onDismiss)
@@ -607,3 +773,4 @@ private fun DetailsDialog(details: ProgrammeDetails, onPlay: () -> Unit, onDismi
 private val CHANNEL_DEBUG_CONTAINER = Color(0xFF0B5560)
 private const val CATCHUP_ICON = "↺" // ↺
 private const val TICK_MS = 60_000L
+private const val DIMMED_ALPHA = 0.6f

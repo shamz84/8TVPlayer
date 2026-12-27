@@ -68,7 +68,7 @@ data class HomeUiState(
 class HomeViewModel(
     private val continueWatching: suspend (limit: Int) -> List<PlaybackProgress>,
     private val titles: suspend (keys: Collection<String>) -> List<SearchVodEntity>,
-    favourites: FavouritesRepository,
+    private val favourites: FavouritesRepository,
     recents: RecentChannelsStore,
     liveBrowse: LiveBrowseSource,
     private val visibility: () -> ContentVisibility = { ContentVisibility.ALL_VISIBLE },
@@ -106,6 +106,24 @@ class HomeViewModel(
         val personal = cont.isEmpty() && favChannels.isEmpty() && favTitles.isEmpty() && recent.isEmpty()
         HomeUiState(loading = false, rows = rows, showFirstRunHint = personal)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
+
+    /** Favourite channels, newest first: the phone Live TV's hearts and its Favourites group. */
+    val favouriteChannels: StateFlow<List<SavedChannel>> = favourites.favouriteChannels()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Adds the channel to, or removes it from, the favourites (the Live TV heart). */
+    fun toggleChannelFavourite(playlistId: Long, ordinal: Int) {
+        viewModelScope.launch {
+            try {
+                favourites.toggleChannelFavourite(playlistId, ordinal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The heart simply does not change.
+            }
+        }
+    }
 
     /** Reloads Continue watching (e.g. when Home becomes visible again after playback). */
     fun refresh() {

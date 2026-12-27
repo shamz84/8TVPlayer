@@ -96,13 +96,13 @@ class FakeScheduler : PlaylistSyncScheduler {
         states.getValue(handle.steps.getValue(step)).value = state
     }
 
-    override suspend fun refreshNow(playlistId: Long): PipelineHandle {
-        calls += "refresh:$playlistId"
+    override suspend fun refreshNow(playlistId: Long, forcePlaylist: Boolean): PipelineHandle {
+        calls += if (forcePlaylist) "refreshForced:$playlistId" else "refresh:$playlistId"
         return handle(playlistId, PipelineStep.entries)
     }
 
-    override suspend fun refreshAll(): List<PipelineHandle> {
-        calls += "refreshAll"
+    override suspend fun refreshAll(forcePlaylist: Boolean): List<PipelineHandle> {
+        calls += if (forcePlaylist) "refreshAllForced" else "refreshAll"
         return emptyList()
     }
 

@@ -74,6 +74,7 @@ class VodDependencies(
             progress = progress,
             seriesInfo = seriesInfo,
             sortStore = sorts,
+            favourites = favourites,
             changes = repository.changes(),
         )
 }

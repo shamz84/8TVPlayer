@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phone Live TV: Channels / Guide tabs (mockup parity) -->
+    <string name="p1ph_tabs_description">Live TV view</string>
+    <string name="p1ph_tab_channels">Channels</string>
+    <string name="p1ph_tab_guide">Guide</string>
+    <string name="p1ph_favourites">Favourites</string>
+    <string name="p1ph_favourites_empty">No favourites yet. Tap the heart on a channel to add it to Favourites.</string>
+    <string name="p1ph_group_button_description">Channel group %1$s, %2$s, %3$d channels. Change group</string>
+    <string name="p1ph_group_sheet_title">Choose a group</string>
+    <string name="p1ph_group_count_description">%1$s, %2$d channels</string>
+    <string name="p1ph_channel_row_description">Channel %1$d, %2$s. Show details</string>
+    <string name="p1ph_fav_add">Add %1$s to favourites</string>
+    <string name="p1ph_fav_remove">Remove %1$s from favourites</string>
+    <string name="p1ph_play_channel">Play %1$s</string>
+    <string name="p1ph_no_group">No group selected</string>
+
+    <!-- Cached copy banner -->
+    <string name="p1ph_cached_message">Using cached copy from %1$s. The playlist couldn\'t be reached.</string>
+    <string name="p1ph_cached_message_undated">Using a cached copy. The playlist couldn\'t be reached.</string>
+    <string name="p1ph_dismiss">Dismiss</string>
+
+    <!-- Now playing card -->
+    <string name="p1ph_preview_now_playing">Now playing</string>
+    <string name="p1ph_preview_last_watched">Last watched</string>
+    <string name="p1ph_full_screen">Full screen</string>
+    <string name="p1ph_info">Info</string>
+    <string name="p1ph_preview_description">%1$s: %2$s</string>
+
+    <!-- Channel details sheet -->
+    <string name="p1ph_watch">Watch</string>
+    <string name="p1ph_fav_in">In favourites</string>
+    <string name="p1ph_fav_add_button">Add to favourites</string>
+    <string name="p1ph_schedule">Schedule</string>
+    <string name="p1ph_schedule_empty">No guide data for this channel.</string>
+    <string name="p1ph_tag_now">Now</string>
+    <string name="p1ph_tag_next">Next</string>
+    <string name="p1ph_tag_later">Later</string>
+    <string name="p1ph_kicker_channel">Channel %1$d</string>
+    <string name="p1ph_kicker_channel_group">Channel %1$d · %2$s</string>
+
+    <!-- Guide selected-programme strip -->
+    <string name="p1ph_strip_description">Selected programme</string>
+    <string name="p1ph_strip_on_now">On now</string>
+    <string name="p1ph_strip_ended">Ended</string>
+    <string name="p1ph_strip_catchup">Catch-up</string>
+    <string name="p1ph_strip_upcoming">Upcoming</string>
+    <string name="p1ph_strip_watch_channel">Watch channel</string>
+
+    <!-- Home: continue-watching hero and live-group tiles -->
+    <string name="p1ph_hero_resume">Resume</string>
+    <string name="p1ph_hero_start_over">Start over</string>
+    <string name="p1ph_hero_remove">Remove</string>
+    <string name="p1ph_hero_dot">Show item %1$d of %2$d</string>
+    <string name="p1ph_hero_description">%1$s, %2$d%% watched</string>
+    <string name="p1ph_card_next">Next: %1$s</string>
+</resources>

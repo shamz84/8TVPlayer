@@ -1,6 +1,10 @@
 package app.playlistplayer.feature.settings
 
 import app.playlistplayer.R
+import app.playlistplayer.core.model.PlaylistSourceType
+import app.playlistplayer.feature.playlists.PlaylistSummary
+import app.playlistplayer.feature.playlists.StorageCounts
+import app.playlistplayer.feature.playlists.SyncHealth
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -18,6 +22,34 @@ class SettingsTextsTest {
         assertThat(SettingsTexts.step(presets, 2, -1)).isEqualTo(2)
         assertThat(presets.all { it in SyncPreferences.REFRESH_RANGE }).isTrue()
         assertThat(SettingsTexts.STALE_PRESETS_DAYS.all { it in SyncPreferences.STALE_RANGE }).isTrue()
+    }
+
+    private fun summary(modified: Long?, downloaded: Long?, checked: Long?) = PlaylistSummary(
+        id = 1, name = "P", sourceType = PlaylistSourceType.DRIVE, xtreamEnabled = false, xtreamAvailable = false,
+        createdAt = 0, lastSuccessAt = checked, lastAttemptAt = checked, contentUpdatedAt = downloaded,
+        sourceModifiedTime = modified, health = SyncHealth.Ok, failureKind = null, failureMessage = null, warning = null,
+        catalogFailureKind = null, guideFailureKind = null, accountExpired = false, account = null, counts = StorageCounts(),
+    )
+
+    @Test
+    fun freshnessShowsFileTimeAndLastCheck() {
+        val lines = SettingsTexts.freshness(summary(modified = 1_000, downloaded = 2_000, checked = 3_000))
+
+        assertThat(lines.map { it.res }).containsExactly(R.string.settings_file_updated, R.string.settings_last_checked).inOrder()
+        assertThat(lines[0].args).containsExactly(SettingsTexts.dateTime(1_000))
+        assertThat(lines[1].args).containsExactly(SettingsTexts.dateTime(3_000))
+    }
+
+    @Test
+    fun freshnessFallsBackToDownloadTimeWhenTheSourceHasNoModifiedTime() {
+        val lines = SettingsTexts.freshness(summary(modified = null, downloaded = 2_000, checked = 3_000))
+
+        assertThat(lines.map { it.res }).containsExactly(R.string.settings_file_downloaded, R.string.settings_last_checked).inOrder()
+    }
+
+    @Test
+    fun freshnessIsEmptyBeforeTheFirstSync() {
+        assertThat(SettingsTexts.freshness(summary(modified = null, downloaded = null, checked = null))).isEmpty()
     }
 
     @Test

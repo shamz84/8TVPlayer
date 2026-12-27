@@ -99,13 +99,20 @@ Users may also hold more than one provider or playlist. They need to add them si
 - R41. A playlist can also be added from Xtream login details (server, username, password), typed in or filled from a pasted provider link. The Google Drive file ID stays the default source.
 - R42. An Xtream login playlist offers the same choice as R24: whether to load on-demand (Movies, TV Shows) with the guide and catch-up, or live channels only.
 - R43. A playlist whose Xtream account is known shows its account details (status, expiry date, connections) in Settings even when on-demand processing is off (R24), for Drive, M3U URL and Xtream login sources.
+- R44. *(proposed, U26)* While watching live, the user can pause and resume a channel on TV and phone. Resuming continues from the pause point, not the live edge. This works for any live channel, not only archive channels.
+- R45. *(proposed, U26)* While behind live, the screen shows how far behind (for example "−2:15") and offers one action to jump back to live. Pausing never silently jumps to live; if the buffer cannot hold the pause, the user is told.
+- R46. *(proposed, U26, later phase)* While behind live, the user can skip back and forward between the pause point and live (10 s / 30 s steps; Rewind and Fast-forward keys on TV). Rewind never goes earlier than where the user paused, because nothing is recorded before that. Without a pause, Rewind on live does nothing.
+- R47. *(proposed, U26)* The pause buffer is temporary and bounded: it lives only for the current channel and session, has a size limit the user can choose or turn off, never fills the device's storage, and is deleted on channel change, leaving the player, or app stop.
+- R48. *(proposed, U27)* Settings shows, for each playlist, when its source file was last updated and when the app last checked it, on TV and phone.
+- R49. *(proposed, U27)* A refresh never relies on a cached copy: Drive requests ask for fresh data, and a refresh the user starts always downloads and re-reads the file instead of trusting the stored fingerprint.
+- R50. *(proposed, U28)* Opening the guide always lists the group's channels straight away. Programme data fills in as it loads or as the guide import finishes, and a slow or failed guide load never hides the channels.
 
 ---
 
 ## Scope Boundaries
 
 - No changes to the Python pipeline. Sharing the Drive file as "anyone with the link" is a one-time manual step, documented in this repo.
-- No recording/PVR, multi-profile, casting, or picture-in-picture. Multiple playlists are in scope; separate user profiles are not.
+- No recording/PVR, multi-profile, casting, or picture-in-picture. (The U26 pause buffer is not PVR: it is temporary, per channel, and deleted when the user leaves the channel; nothing is kept or scheduled.) Multiple playlists are in scope; separate user profiles are not.
 - No merging of live channels into one entry, and no merging of channels or titles across playlists.
 - No Vega OS build. Vega devices cannot install APKs.
 - No content is bundled or suggested by the app. It plays only what the user's playlist points to.
@@ -1054,6 +1061,151 @@ Historical planning direction: start with U19 to inform U20. U20–U23 were subs
 
 **Verification:** On a Fire Stick with a Drive playlist and on-demand off, Settings → the playlist shows the account's expiry date.
 
+### U26. Pause and resume live TV (brainstorm 2026-12-20; implemented 2026-12-21, awaiting device verification)
+
+**Goal:** The user presses Play/Pause while watching live, comes back minutes later, and playback continues from where it stopped, on any channel.
+
+**Requirements:** R44, R45, R46, R47
+
+**Dependencies:** U6 (player core, watchdog, failover), U8 (catch-up, for the fallback), U22 (live overlay and keys). Needs spike S1 before any build.
+
+**Status:** options and a recommendation only. Decisions marked *(open)* need the owner's answer before U26 is broken into build steps.
+
+**What the code and spike docs say today (checked 2026-12-20):**
+- **Live is a progressive MPEG-TS stream with no length.** `.ts` live is a `302` to a tokenised host, then `200 video/mp2t`, `Connection: close`, no Content-Length, remuxed by ffmpeg (`provider-spike.md` §8). Media3 treats it as unseekable, so there is no built-in pause window or rewind.
+- **The player only reads about 15 s ahead.** `LoadControlProfile.LIVE` stops loading at `maxBufferMs` 15 s (about 9 s on low-RAM devices) with a 48 MB cap and no back buffer (`LiveLoadControl.kt`). A paused live stream therefore stops being read after a few seconds and the provider's connection sits unread.
+- **Pausing exists at the controller but is not wired for live.** `ExoPlaybackController.pause()/resume()` set `playWhenReady`, and `PlaybackStateMachine.onPausedChanged` disarms the stall watchdog while paused. `LivePlayerScreen` (TV) handles channel, digit, Menu/Info and OK/Left/Right keys only; it has no Play/Pause, Rewind or Fast-forward handling. The phone live screen was not checked.
+- **A drop during a pause is silent.** If the provider closes the unread connection, ExoPlayer reaches end of stream on resume, the state machine treats that as `STREAM_ENDED` on a live source and reconnects at the live edge. The user loses their place without a message. Whether and when the provider closes an idle `.ts` connection is untested.
+- **Memory rules out buffering in the heap.** 4K playback has hit `OutOfMemoryError` at the ~192 MiB heap limit (HANDOFF 2026-11-12). Minutes of video at about 1 MB/s (HD) to about 3 MB/s (4K, estimate to be measured) do not fit.
+- **Provider catch-up helps only some channels.** 287 of 15,433 playlist entries carry `catchup-days="3"`. Timeshift is range-seekable but starts on a whole minute in the server timezone, and the archive can hold less than it advertises (2026-12-06: ITV London and BBC Two went back only to the previous evening). An experimental strategy that rebuilds the timeshift URL near a minute and seeks the residual already exists for restarting an airing programme (HANDOFF), with buffering and dropped frames still reported.
+- **HLS is available but short.** `allowed_output_formats` includes `m3u8`: 6 segments of 8–12 s, so a window of about 60 s, and the default live offset puts playback about 36 s behind live (spike §8).
+
+**Options considered:**
+
+| # | Option | How it works | Pros | Cons |
+|---|---|---|---|---|
+| A | **In-app time-shift buffer** | A pump thread inside a live-only `DataSource` keeps reading the provider stream into a bounded temporary file while the player is paused or behind live. The player reads from the file at its own position. | Works for every channel; no dependence on the provider's archive; keeps the one connection open so the provider never sees an idle client. | Biggest build: custom `DataSource`, buffer file, time-to-byte index. Disk writes. Rewind needs a re-prepare at a byte offset (about zap-time cost), not a seamless seek. |
+| B | **Provider archive on resume** | Pause: remember the wall-clock time and release the live connection. Resume: open timeshift from that time (reuse U8 URL strategies and the residual seek). | No buffer, no disk, frees the connection while paused. Small build on U8 code. | Only archive channels (about 2% of entries, plus other versions with archive). Minute-granular start plus residual seek is not proven reliable; archive may be missing or lag the live edge; "go live" is a second connection hop. |
+| C | **HLS live window** | Use `.m3u8` live (opt-in already) and let Media3 pause/seek inside the provider's window. | Almost no new code. | Max about 60 s pause minus the 36 s offset; changes live latency for everyone who turns it on; falls off the window and re-prepares at live if paused longer. |
+| D | **Raise the ExoPlayer buffer while paused** | Temporarily lift `maxBufferMs` and the byte cap. | One-line idea. | Rejected: heap limit and OOM history; still only seconds of pause. |
+| E | **A with B as fallback** | A is the default. If A's buffer is full or its connection cannot be recovered and the channel has archive, resume through B from the pause time; otherwise tell the user and go live. | Best coverage; graceful failure. | Most states to test. |
+
+**Recommendation:** build **A**, in two steps, and keep **B** as the planned fallback (option E) once A is proven.
+1. **A-lite (R44, R45, R47):** pause, resume, "behind live" badge, "Go live", no rewind. Buffering starts when the user pauses, not before, so normal live viewing writes nothing to flash and there is no pre-roll to manage. This is the smallest slice that answers "pause and continue live TV".
+2. **A-rewind (R46):** skip back/forward between the pause point and live, using the time-to-byte index and a re-prepare at that offset. The earliest point is the pause itself (the user's expectation, confirmed 2026-12-20). Rewinding before the pause would need always-on recording, which is rejected for flash wear and storage.
+Option C is worth a half-day spike only if A proves too heavy: it is cheap but its 60 s ceiling will disappoint. Option B alone is rejected as the main path because most channels have no archive.
+
+**Design sketch for A (to be confirmed by the spike):**
+- **Where it lives:** `core/player/.../timeshift/`. `TimeshiftDataSource` wraps the existing OkHttp factory for live sources only (VOD and catch-up are untouched). `TimeshiftBuffer` is a circular file in `cacheDir` with a byte cap. `TimeshiftIndex` records (elapsed time, byte offset) about once a second so "behind live" and rewind can be computed.
+- **Pause:** `playWhenReady = false` plus `startRecording()`. The pump keeps draining the provider connection into the file. The stall watchdog stays disarmed (already true) and the screen may sleep (already true for paused playback).
+- **Resume:** `playWhenReady = true`; the player continues from its cursor in the file, which is behind the write head by the pause length. Behind-live time is the index distance from cursor to head.
+- **Buffer full:** when the write head would overwrite the player's cursor, the cursor moves to the oldest kept data and the user sees "Paused too long, skipped ahead to the oldest saved moment" (no corrupt or half-overwritten bytes are ever served). Fallback to B belongs here in option E.
+- **Go live:** discard the buffer and re-prepare the live URL through the existing watchdog/re-prepare path, releasing before opening so only one connection exists.
+- **Upstream drops:** the pump reconnects with the existing `LiveErrorPolicy` backoff and marks the gap; a connection-limit response stops with the existing `ConnectionLimit` state and never fails over.
+- **Lifecycle:** buffer and file are dropped on channel change, leaving the player, and `MainActivity` stop (the player already pauses and frees the stream there). Never kept across app launches (R47).
+- **Connection count:** unchanged. A paused session holds the one provider connection, exactly like watching live. With `max_connections = 1`, a TV left paused blocks other devices on the account. Document this; consider auto-go-live after a long pause *(open)*.
+- **Storage:** default cap about 512 MB *(open)*: roughly 8 min of HD or 3 min of 4K at the estimated bitrates. Refuse to start when free space is below the cap plus a margin (`StatFs`). Settings → Playback: Pause live TV (Off / Small / Medium).
+- **UI (TV):** handle `KEYCODE_MEDIA_PLAY_PAUSE`, `PLAY` and `PAUSE` in `LivePlayerScreen`; add Pause and Go live buttons plus the badge to the channel overlay. Whether the Fire TV remote sends these keys for this app needs a device check. Rewind/Fast-forward map to R46 in step 2.
+- **UI (phone):** overlay button and the existing centre double-tap (`PlayerGestures.onDoubleTap` already has an `isLive` flag; its live behaviour needs checking).
+
+**Spike S1 (do first, about a day, no UI):**
+1. Open a live `.ts` with a raw OkHttp read, stop reading for 30 s, 2 min, 5 min and 10 min, then read again. Record whether and when the provider closes the connection, and whether bytes continue where they left off or jump to live. This decides whether the pump is mandatory.
+2. Measure the bytes per second of an HD UK channel and a 4K channel for a few minutes (sizes the cap).
+3. On a Fire Stick (`.226`, `.96`, `.90`) measure free internal storage and sustained write speed to `cacheDir` at 3 MB/s while decoding 4K.
+4. Prepare the player at an arbitrary byte offset in a saved TS capture and confirm clean start (PAT/PMT then keyframe), for rewind. `Media3IntegrationTest` is the place for a fixture.
+5. For B: how soon after broadcast does a minute appear in timeshift (availability lag), measured on one archive channel.
+
+**Test scenarios:**
+- Happy path: while the consumer is paused, the pump drains the provider stream into the buffer; on resume the consumer receives the same bytes in order from its cursor, with nothing skipped or repeated.
+- Happy path: behind-live time from the index is within ±1 s of the real pause length.
+- Edge case: the buffer fills while paused; the cursor moves to the oldest kept data, the "skipped ahead" flag is set, and no overwritten bytes are served.
+- Edge case: the provider drops the connection during a pause; the pump reconnects, the gap is marked, and resume plays to the gap and carries on.
+- Edge case: a connection-limit response while the pump reconnects shows `ConnectionLimit`, not failover.
+- Edge case: channel change, leaving the player and app stop delete the file; low free space disables pause with a visible reason; a second pause after Go live starts a fresh buffer.
+- Edge case: pause is not offered for movies, episodes and catch-up (they have their own controls).
+- Integration: Go live opens exactly one provider connection (release before open).
+- Step 2: skipping back 30 s re-prepares at the indexed byte offset and shows the new behind-live time.
+- Step 2: skipping back further than the pause point stops at the pause point; Rewind with no pause active does nothing.
+
+**Verification (device):**
+- On Fire TV, pause an HD live channel for 2 min; resume continues at the pause point; the badge reads about −2:00; Go live returns to the live picture.
+- Pause a 4K channel for 1 min with the diagnostics overlay on: no `OutOfMemoryError`, Java heap stays flat.
+- Turn Wi-Fi off for 10 s during a pause: the pause position survives and playback resumes.
+- Pause longer than the cap: the user sees the "skipped ahead" notice rather than a jump to live.
+
+**Files (expected):** `core/player/.../timeshift/{TimeshiftDataSource,TimeshiftBuffer,TimeshiftIndex,TimeshiftController}.kt` with tests, `PlayerFactory.kt` (live source factory), `PlaybackPolicy.kt` (pause limits), `app/.../feature/live/{LivePlaybackCoordinator,PlayerDriver}.kt` and the live view model, `app/.../ui/tv/player/LivePlayerScreen.kt`, the phone live player screen, channel overlay, Settings → Playback strings.
+
+**Open decisions (owner):**
+- Is "pause and resume from where I stopped" enough for the first release, with rewind later (A-lite then A-rewind)?
+- Default cap and whether a small cap on 1 GB sticks is acceptable (short pauses on 4K).
+- Auto-go-live after a long pause (for example 30 min) to free the connection, or leave it paused indefinitely?
+- Should the phone and TV both ship in the first step?
+
+### U27. Show when the playlist was last updated, and never use a cached copy (2026-12-20; implemented 2026-12-21)
+
+**Goal:** The user can see how fresh each playlist is, and a refresh is guaranteed to fetch the current Drive file.
+
+**Requirements:** R48, R49
+
+**Dependencies:** U3 (Drive source), U12 (Settings), U15 (per-playlist sync).
+
+**What the code does today (checked 2026-12-20):**
+- **Dates already stored, not shown.** `sync_state` keeps `sourceModifiedTime` (the Drive file's `modifiedTime`), `lastSuccessAt` (last successful check, even when nothing changed) and `contentUpdatedAt` (when the app last wrote a new copy). `SettingsText.health` shows only "OK", or "using cached copy from <date>" after a failure, so a healthy playlist shows no date.
+- **The app keeps no HTTP cache.** `AppContainer.okHttpClient` has no OkHttp `Cache`, and the Drive requests set no `Cache-Control`. So the app does not serve stale responses itself.
+- **An unchanged fingerprint skips the download.** `DriveClient.fetch` first calls `files.get` for `md5Checksum,version,size,modifiedTime`; if the md5 equals the stored one it returns `Unchanged` and downloads nothing. If that metadata response were ever stale, the app would keep the old playlist.
+- **A manual refresh cannot force a download.** `PlaylistRepository.refresh` calls `scheduler.refreshNow`, and `PlaylistSyncer` always passes the stored fingerprint (`previous`) to the source.
+- **Without a Drive API key there is no metadata step.** The key is an optional build setting; with it blank the app always uses the undocumented `drive.usercontent.google.com` download.
+- **A shrunken refresh is rejected silently.** If the new file has less than half the channels, the old copy is kept and only `lastWarning` is stored. `PlaylistRepository` exposes it as `warning`; whether Settings displays it was not checked.
+- **Not verified:** whether Google's servers or any proxy return stale Drive metadata or file content for a link-shared file after the pipeline updates it. The code can't show that either way.
+
+**Decisions:**
+- **Two dates per playlist in Settings (TV and phone).** "Playlist file updated <date time>" from `sourceModifiedTime` (for an M3U URL: its `Last-Modified`, else "Downloaded <contentUpdatedAt>") and "Last checked <date time>" from `lastSuccessAt`. Show the stored warning too. This also gives a direct test for caching: the "file updated" time must match the pipeline's upload time (`Updating existing file ... (preserved)` in its log). An older time means a cache, or an upload that went to a different file than the one the app reads (see `docs/ANDROID_PLAYER_SETUP.md`, duplicates by name).
+- **Ask for fresh data on every Drive request.** Add `Cache-Control: no-cache` and `Pragma: no-cache` to the metadata, `alt=media` and fallback requests. They cost nothing with no local cache and ask any CDN or proxy to revalidate. No cache-busting query parameter: Google APIs may reject unknown parameters (unverified), so it is not worth the risk.
+- **A refresh the user starts always downloads.** "Refresh" in Settings passes no stored fingerprint, so the unchanged gate is skipped and the file is downloaded and parsed. Periodic background refreshes keep the gate to save bandwidth.
+- **Unchanged is not "cached".** Keep the fingerprint gate for background refresh; the fix above makes the metadata it relies on fresh.
+
+**Files (expected):** `core/network/.../drive/DriveClient.kt` (headers), `core/sync/.../PlaylistSyncer.kt` and the scheduler's refresh request (force flag), `app/.../feature/playlists/PlaylistRepository.kt` (`PlaylistSummary` gets `sourceModifiedTime`), `app/.../feature/settings/SettingsText.kt`, TV and phone settings screens, string resources.
+
+**Test scenarios:**
+- Each Drive request (metadata, media, fallback) carries `Cache-Control: no-cache`.
+- A forced refresh downloads and re-parses even when the md5 equals the stored one; a background refresh with the same md5 still returns `Unchanged`.
+- Settings text: shows both dates for a Drive playlist; for an M3U URL without validators shows "Downloaded <date>"; shows the warning when one is stored.
+- Edge case: never synced shows no dates; a failed refresh still shows the last known dates and the failure.
+
+**Verification (device):** Upload a changed `8k_<user>.m3u` from the pipeline, press Refresh on the TV: "Playlist file updated" matches the upload time within a minute and the channel count changes. Press Refresh again with no change: "Last checked" moves, "file updated" does not.
+
+### U28. Guide always shows the channel list first (2026-12-20; implemented 2026-12-21)
+
+**Goal:** Opening the TV guide never leaves an empty or spinner-only screen when the channels are known; programmes appear when they have loaded.
+
+**Requirements:** R50
+
+**Dependencies:** U7 (EPG import), U21 (guide), `EpgGridViewModel`.
+
+**What the code does today (checked 2026-12-20):**
+- **Rows appear only after the first programme query.** `EpgGridViewModel.open()` resolves the group's channels (`playable`), then `load()` fetches the first block of programmes (`resolveVersions` plus `gridForChannels`) and only then calls `publish`, which creates the rows. Until then `state.rows` is empty and `EpgGridScreen` shows `TvLoadingState` (the screen shows the grid only when `rows` is not empty).
+- **A failed load hides the channels.** Any exception in `open()` or `load()` sets `loadFailed`, and the screen swaps the whole guide for an error panel, although `playable` is already known.
+- **Rows already support a loading state.** `EpgRow.loaded = false` renders a "loading" placeholder row, and rows beyond the first block are filled lazily by `onVisibleRows`. Only the first block gates the screen.
+- **Refresh after import exists.** `observeChanges` follows `lastImportAt` (after the first value) and calls `refresh()`, which reloads the window. So programmes do appear after an import, but only if the first load already produced rows.
+- **Probable cause, not reproduced.** The guide import can hold the database (HANDOFF: an earlier writer stall and timeout), so the first query can wait a long time or fail, which looks like an empty guide. I could not confirm which of the three looks (spinner, error panel, truly blank) the user sees.
+
+**Decisions:**
+- **Publish rows first.** In `open()`, as soon as `playable` is known, call `publish` with every row `loaded = false` (placeholder programme cells), then run the first fetch and publish again. The channel column is usable, focusable and playable immediately.
+- **Keep the rows on failure.** If a fetch fails and rows exist, keep them and show a one-line, non-blocking "Guide data couldn't load, Retry" message instead of the error panel. The error panel stays only when the channels themselves failed to load.
+- **Say why programmes are missing.** Placeholder text is "Loading guide" while a fetch or import is running, and "No guide data" once loaded and empty. If the EPG state exposes an import-in-progress flag, use it; otherwise treat "no import has finished yet" (`lastImportAt` null) as loading.
+- **Fill in place.** When the import finishes, `refresh()` reloads the window without moving focus or resetting the time position.
+- **Same on phone.** Check the phone guide for the same gating and apply the same change.
+
+**Files (expected):** `app/.../feature/epg/EpgGridViewModel.kt`, `app/.../ui/tv/epg/EpgGridScreen.kt` (the `rows.isNotEmpty()` and `loadFailed` conditions), the phone guide screen and its view model, string resources, `EpgGridViewModel` tests.
+
+**Test scenarios:**
+- With the first fetch suspended, the state already holds all rows as placeholders and the screen shows them, not the loading panel.
+- A fetch that throws keeps the rows and sets a retry message; a failure while loading channels still shows the error panel.
+- When the import finishes (`lastImportAt` changes), programme cells replace placeholders and focus stays on the same channel.
+- Playing a channel from the list works while programmes are still loading.
+
+**Verification (device):** Start a guide import and open the guide at once: the channel list is visible immediately, programme cells fill in when the import ends, and nothing blocks playing a channel.
+
 ---
 
 ## Session addendum — 8TV Player refinements (2026-11-11)
@@ -1179,6 +1331,49 @@ This addendum records work requested after the original units. **Implemented** m
 - **Also requested:** a Drive playlist with on-demand off should still show the account expiry (U25, R43). Today expiry comes only from the catalog sync, which is skipped when on-demand is off.
 - **Status:** implemented; released in 0.2.5 (code 16), installed on `.226`, `.96` and `.90`, not yet device-tested. Deviations from the plan: the TV password field shows the text as typed (D-pad read-back, as for the M3U URL field), the phone masks it with Show/Hide; the account check for on-demand-off playlists runs after each playlist refresh and after onboarding, not on opening Settings (the periodic refresh keeps it current).
 
+## Session addendum — pause and resume live TV brainstorm (2026-12-20)
+
+- **Requested:** pause and continue live TV. Added R44–R47 and U26 (brainstorm only; no code changed).
+- **Finding:** live is an unseekable progressive `.ts` that the player reads only about 15 s ahead, so a pause leaves the provider connection unread, and a provider drop would silently resume at live. Buffering in the heap is not viable (OOM history). Provider catch-up covers only about 2% of entries.
+- **Recommended direction:** an in-app, disk-backed, bounded pause buffer started on pause (U26 option A), then rewind, with provider archive as the later fallback (option E). Spike S1 (idle-connection behaviour, bitrates, Fire Stick storage speed, byte-offset starts) comes first.
+
+---
+
+## Session addendum — U26, U27, U28 implemented (2026-12-21)
+
+- **U27:** every Drive request (metadata, `alt=media`, and the `drive.usercontent.google.com` fallback) now sends `Cache-Control: no-cache` and `Pragma: no-cache`. A manual refresh (`PlaylistRepository.refresh/refreshAll`) forces the playlist step to skip the md5 "unchanged" shortcut, so the file is downloaded and re-imported. Settings shows "Playlist file updated" (Drive `modifiedTime`, else the download time) and "Last checked". Whether Google or an intermediary was serving stale copies is **unverified**; the new dates on a device will show it.
+- **U28:** the guide opens with the channel rows as placeholders and fills programmes in as the query returns. A failed programme query keeps the rows, shows a small "retrying" notice on TV, and retries about once a minute. The cause of the empty screen the user saw (spinner, error panel or blank) was not reproduced and the question to the user is unanswered.
+- **U26 (all of R44–R47):** `core/player/.../timeshift/` holds `TimeshiftBuffer` (memory window plus a ring file, byte positions, 1 s time index), `TimeshiftSession` (one pump thread owns the provider connection; reconnects only while recording; HTTP status errors are never retried), `TimeshiftController` (arming, behind-live and skip planning, storage checks) and `TimeshiftDataSource` (live `.ts` items only; HLS, VOD and everything else pass straight to OkHttp). Without a pause the buffer holds about 2 MB in memory and the pump is held back by the player, so the provider connection is read at the player's pace as before and nothing is written to disk. Pause starts recording; resume continues from the paused picture; Back 10 s / Forward 30 s re-open the kept stream at a byte cursor; Go live (or a forward skip to within 3 s of live) restarts the channel. Leaving the player for the Live TV preview rejoins live. The kept stream and its file are deleted on channel change, stop, a failed or ended state, or turning the setting off.
+- **Setting:** Settings → Playback → "Pause live TV": Off (default), Small 256 MB, Medium 512 MB, Large 1 GB. TV: Play/Pause, Play, Pause, Rewind and Fast-forward keys plus overlay buttons; phone: controls above the channel buttons.
+- **Deviations / limits found while building:** (1) the earliest rewind point is where recording began, which is the player's read position at the moment of pause, so up to about the player's read-ahead (several seconds) of the picture before the pause cannot be rewound to. (2) While behind live the stream keeps being written to the ring, so a long session behind live keeps writing flash until Go live or leaving the channel; the ring size caps storage, not writes. (3) If the user stays paused longer than the ring holds, playback jumps forward to the oldest safe data and a notice is shown. (4) The time to position mapping assumes 1x playback and about one second resolution.
+- **Device test (Fire TV Stick AFTMM, Fire OS 6, release build, Medium 512 MB, BBC One London on the Xtream source):** pause, resume (stable ~0:45 behind live after a 36 s pause), rewind key (+~13 s incl. re-open), fast-forward key (−~28 s), and fast-forward within 30 s of live (rejoined live, "behind live" label gone) all work; no crash in logcat. Bugs found and fixed on device: `File.toPath()` needs API 26 (now `RandomAccessFile` channel); the pump slept through a pause because `startRecording()` did not signal it; a reader parked mid-packet at the recording start was reported as overrun (jump-forward notice) because the oldest position was aligned up. Each has a unit test.
+- **Programme blurb on the player banner (2026-12-21):** the guide description of the airing programme is shown under the progress bar on the live banner (TV: up to 3 lines; phone: 2) and under the channel/time line on the catch-up banner (TV and phone), including "Restart programme" and catch-up opened from the guide. Source is the existing `GuideProgramme.description` (Room, or Xtream short EPG); `CatchupRequest.description` carries it into catch-up. Hidden when empty or when it only repeats the title (`programmeBlurb`). Verified on the Fire TV Stick for live BBC One and Restart programme.
+- **Not verified on device:** the overlay buttons themselves (update: Go live and Restart programme buttons were later confirmed to work; earlier misses were the overlay auto-hiding between slow scripted key presses) (focus resets to Pause whenever the overlay re-appears, so scripted key presses missed them; the same code paths were exercised through the media keys), a pause longer than the ring, phone UI, and that the ring file is deleted on exit (internal cache dir is not readable from adb on a release build; unit tests cover it). Spike S1 (provider idle-connection limits, bitrates, storage speed) was not run as a separate spike. The provider catch-up archive fallback (option E) is not built. The `timeshift consumer=…` diagnostic line (every ~5 s while recording) is still in the code.
+
+---
+
+## Session addendum — Pause default, category panel, Favourites and search, release 0.2.6 (2026-12-21)
+
+- **Pause live TV now defaults to Medium (512 MB)** (`PlaybackPrefs.pauseBuffer` default, `AppContainer` fallback). The user found Pause "not working": the setting was Off (the 0.2.5 default), which hides the Pause buttons. Settings → Playback → "Pause live TV" still cycles Off → Small 256 MB → Medium 512 MB → Large 1 GB. A device that already saved a value keeps it (the whole preferences map is stored once any setting changes), so an old install may still need the setting changed by hand.
+- **Live TV groups panel (TV and phone):** the groups panel is wider (`TvDensity.GroupsPanelWidth` 128 dp → 200 dp) and group names wrap to two lines instead of being cut off (`GroupRow`, group section header, `MobileLiveScreen`).
+- **Movies and TV Shows (TV and phone):** row order is now Trending, Continue watching, **Favourites**, All movies / All shows. Favourites lists the favourited titles of that kind and playlist, A–Z, skipping hidden categories (`VodBrowseViewModel.launchFavourites`, from `FavouritesStore.observe()`).
+- **Name search in All movies / All shows:** a "Search movies" / "Search TV shows" button next to the sort chips (TV) or a text field (phone). On TV the button reveals the field and opens the keypad; a field that merely took focus made the Fire keyboard open on its own and wiped the query, so the field is only shown on demand. Matching: the typed words, in order, as substrings of the normalised title (lowercase, accents folded, punctuation ignored); the active sort order is kept; hidden categories are skipped; results page like the normal grid, 250 ms debounce (`VodTitleDao.searchPage/searchCount`, `VodTitleStore.search`, `VodTitleIndex.search`, `VodCatalogRepository.search`). "Clear search" and a "no matches" line appear while searching. "Avengers" also finds "Scavengers" by design.
+- **TV side rail** is slimmer (`TvShell` `RAIL_WIDTH` 52 → 46 dp, icons 44 → 40 dp) and the Movies/TV Shows side padding 48 → 28 dp.
+- **Version:** 0.2.6, versionCode 17.
+- **Verified on the Fire TV (.96, AFTKRT):** Favourites row, searching "dune", the search button and keypad, the wider groups panel, the slimmer rail. Not verified: the TV Shows page, the phone layouts, a group name long enough to wrap to two lines, and the pause default on a fresh install.
+
+---
+
+## Session addendum — Design-mock parity and TV guide focus, 0.2.6 / code 19 (2026-12-27)
+
+- **Design-mock parity (TV and phone).** The 8player mock was implemented in both apps: Live TV (logo rail, rounded guide card, status-chip banner, LIVE preview, groups card, key-hint footer), guide ruler with date, midnight label and divider, red Now pill and dimmed past programmes (`ui/common/GuideRuler.kt`, 4 unit tests), Home (hero follows the focused card), Movies/TV Shows and title page, Search, Settings, and the phone screens. New shared files: `GuideRuler`, `ProgrammeText`, `TimeshiftText`, `RecentSearches`, `SearchExtras`, `SeriesResume`, `VodUserState`, `HomeCards`, `HomeDialogs`, `VodCardMenu`, `PlayerTopBar`, mobile `LiveTvComponents`/`LiveTvLogic`/`MobileVodCards`/`MobileVodMeta`/`MobileSearchResults`. Strings were split into per-area files (`strings_t1_live.xml` … `strings_p4_settings.xml`, `strings_*_style.xml`). Seven tests were changed on purpose where the design changed (phone categories show counts, Live TV opens on Channels, TV episodes are tiles, details banner joins number and name).
+- **Not built from the mock:** mini pop-out player (phone has a PiP button only), "All channels" group, attempt counter in playback errors, "Didn't load" versions state, phone inline Add-playlist form and cached-copy card (the phone "Add another" button and banner source are not wired), programme results in Search (the index has no programmes), the mock's on-screen keyboard and prototype-only rows, and the Inter/Space Grotesk fonts (bundling needs font downloads).
+- **TV live player top bar (`PlayerTopBar`).** The bottom Options button and the top-right hint are gone. The bar shows the LIVE chip, channel name and "Now: …" with icon buttons (Channels, Other versions, Picture, Audio/Subtitles; icons `ic_player_*`). Up from the bottom controls focuses the bar and Down returns. Consequence: with the overlay showing, Up does not zap channels (CH+/CH-, Page Up/Down do); Down still zaps. The bar hides while a panel is open; buffering sits below the clock. The phone player already had a top options bar.
+- **Guide skipped a channel on Down (TV).** Cause: Compose's default 2D focus search ranks candidates by `13·major² + minor²` (minor is the distance between centres), so a cell whose centre is far from a long programme's centre loses to a cell two rows down that sits under it. Fix: each channel row is `focusGroup()` (`EpgGridScreen.GuideRow`) so the adjacent row is chosen first.
+- **Selected time across Up/Down.** The guide used to reset the selection time to the start of the landed cell, so a long programme dragged it to the window's left edge. `EpgGridViewModel.moveVertical(delta)` now works from the remembered `focus` (held keys outrun real focus), takes the adjacent row and picks the cell covering the remembered time (clamped to the window, else the nearest by distance); `verticalArrival` stops `onFocus` from overwriting the time for that arrival. `timeOfCell` gives now for the airing programme (when now is inside the window), else the later of the cell start and the window start, so Down never lands on a programme that ended. Up/Down are handled in `pagingKeys` and return false at the first/last row so focus can leave the grid; the channel column stays native. `Grid` scrolls the target row into view, waits a frame and requests focus.
+- **Tests.** `EpgGridFocusTest`: long programme then next channel (failed before the fix), time kept through a long programme, Down from the airing programme lands on what is on now. Guide, Live TV and `feature.epg` tests pass. A full `:app:testDebugUnitTest` was not re-run after these changes.
+- **Release.** versionCode 17 → 18 → 19, version name still 0.2.6. Build 19 installed on `.226`, `.90`, `.96` and `.169`. On `.226` (Sky Sports and EPL groups) Down/Up moved one channel per press over 40+ rows and kept the airing programme. Not checked: the exact "TV Guide (UK)" case, the phone app on hardware, TV Shows and series pages, onboarding screens.
+
 ---
 
 ## System-Wide Impact
@@ -1210,6 +1405,8 @@ This addendum records work requested after the original units. **Implemented** m
 | 4K HEVC/HDR and E-AC3 quirks on MT8696 sticks (black screen, audio freeze) | Real-device matrix in U14; tunneling and frame-rate switching as settings; adopt Media3 1.12 for the Fire TV AC-3 fix |
 | `drive.usercontent.google.com` fallback is undocumented | Primary path is the documented Drive API v3; fallback only on API failure |
 | Drive API key extracted from the APK | Key restricted to Drive API and the app's package/SHA-1; files are link-shared anyway, so the key grants no extra access |
+| Provider closes an idle live `.ts` connection, or the pause buffer cannot keep up (U26) | Spike S1 measures it first; the pump keeps reading during a pause; a visible "skipped ahead" notice instead of a silent jump to live; archive fallback (option E) |
+| Pause buffer writes wear flash or fill a small Fire Stick (U26) | Buffer starts only on pause, bounded by a user-chosen cap, checked against free space, deleted on channel change and app stop |
 | A pipeline change stops overwriting in place and breaks file IDs | Called out in System-Wide Impact and in `shamz84/playlistCleaner: docs/ANDROID_PLAYER_SETUP.md` |
 
 ---
@@ -1221,6 +1418,8 @@ This addendum records work requested after the original units. **Implemented** m
 - **Phase 3 (U9–U14):** full TV UX, VOD, library features, settings, mobile, hardening. Exit: the signed APK passes the device matrix.
 - **Phase 4 (U16–U18):** post-test refinements: keep-awake, merged Live TV start screen, Trending / Continue watching / sortable VOD lists.
 - **Phase 5 (U19–U23):** measure on the Fire TV, then a cheap VOD data path, TiviMate-style guide and density, faster zapping with a last-channel shortcut, and audio/subtitle selection for all on-demand playback.
+- **Phase 6 (U26, proposed):** pause and resume live TV. Spike S1 first, then pause/resume with a behind-live badge, then rewind between the pause point and live.
+- **Small improvements (U27, U28, proposed):** playlist freshness dates with a forced, uncached refresh; guide shows the channel list before programme data. Both are small and independent of Phase 6.
 
 ---
 

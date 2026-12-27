@@ -31,6 +31,8 @@ fun MobileChannelPlayerHost(
     onStartCatchup: (CatchupRequest) -> Unit,
     onChannelChanged: (ChannelRef) -> Unit,
     onExit: () -> Unit,
+    /** Opens Settings (the "Account expired" panel's shortcut); the shortcut is hidden when null. */
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     FullscreenLandscapeEffect() // held across the deferred first frame, so orientation does not flip back
     val driver = rememberPlayerDriver(playback)
@@ -43,6 +45,8 @@ fun MobileChannelPlayerHost(
         onStartCatchup = onStartCatchup,
         onChannelChanged = onChannelChanged,
         onExit = onExit,
+        groupChannels = { channel -> guide.channels.groupChannels(channel.playlistId, channel.groupOrdinal) },
+        onOpenSettings = onOpenSettings,
     )
 }
 

@@ -7,10 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -40,14 +45,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.ListItemDefaults
-import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.playlistplayer.R
 import app.playlistplayer.ui.common.GroupItem
@@ -62,6 +70,7 @@ import app.playlistplayer.ui.common.live.LiveBrowseViewModel
 import app.playlistplayer.ui.common.live.indexOfNumber
 import app.playlistplayer.ui.tv.components.TvBadge
 import app.playlistplayer.ui.tv.components.TvUiState
+import app.playlistplayer.ui.tv.theme.TvDensity
 import app.playlistplayer.ui.tv.theme.TvDimens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -257,7 +266,7 @@ internal fun GroupRail(
                     text = section.name,
                     style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                     color = UiTokens.Accent,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .padding(top = if (compact) UiTokens.SpaceS else UiTokens.SpaceM, bottom = UiTokens.SpaceXs, start = UiTokens.SpaceS)
@@ -279,18 +288,72 @@ internal fun GroupRail(
     }
 }
 
+/** Mockup groups-panel row: 18 px radius = 9 dp. */
+private val GroupRowShape = RoundedCornerShape(9.dp)
+private val GroupRowFocusBorder = Border(
+    border = BorderStroke(TvDensity.FocusBorderWidth, UiTokens.FocusBorder),
+    shape = GroupRowShape,
+)
+
 @Composable
 private fun GroupRow(group: GroupItem, selected: Boolean, onFocus: (GroupKey) -> Unit, onOpen: (GroupKey) -> Unit, compact: Boolean = false, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.live_group_item_description, group.name, group.channelCount)
-    val textStyle = if (compact) MaterialTheme.typography.bodySmall else LocalTextStyle.current
+    val countText = stringResource(if (group.channelCount == 1) R.string.t1_group_channel_one else R.string.t1_group_channels, group.channelCount)
+    if (compact) {
+        // Groups panel (mockup): 44 dp card rows, name over "N channels"; the current group is tinted,
+        // the focused row accent-filled.
+        var focused by remember { mutableStateOf(false) }
+        Surface(
+            onClick = { onOpen(group.key) },
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .onFocusChanged {
+                    focused = it.hasFocus
+                    if (it.hasFocus) onFocus(group.key)
+                }
+                .semantics { contentDescription = description },
+            shape = ClickableSurfaceDefaults.shape(GroupRowShape),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = if (selected) UiTokens.SurfaceFocused else Color.Transparent,
+                focusedContainerColor = UiTokens.Accent,
+                contentColor = UiTokens.OnBackground,
+                focusedContentColor = UiTokens.OnAccent,
+            ),
+            border = ClickableSurfaceDefaults.border(focusedBorder = GroupRowFocusBorder),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = UiTokens.SpaceXs),
+            ) {
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 17.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = countText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = if (focused) UiTokens.OnAccent.copy(alpha = 0.85f) else UiTokens.OnSurfaceMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        return
+    }
     ListItem(
         selected = selected,
         onClick = { onOpen(group.key) },
-        headlineContent = { Text(group.name, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        // Long group names wrap onto a second line instead of being cut off at the rail's edge.
+        headlineContent = { Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(countText, style = MaterialTheme.typography.labelSmall, color = UiTokens.OnSurfaceMuted, maxLines = 1) },
         modifier = modifier
             .onFocusChanged { if (it.isFocused) onFocus(group.key) }
             .semantics { contentDescription = description },
-        scale = ListItemDefaults.scale(focusedScale = if (compact) 1f else 1.03f, focusedSelectedScale = if (compact) 1f else 1.03f),
+        scale = ListItemDefaults.scale(focusedScale = 1.03f, focusedSelectedScale = 1.03f),
         border = ListItemDefaults.border(focusedBorder = TvDimens.FocusBorder, focusedSelectedBorder = TvDimens.FocusBorder),
     )
 }

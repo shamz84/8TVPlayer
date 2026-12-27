@@ -132,6 +132,14 @@ class DriveClient(
         return false
     }
 
+    /**
+     * Asks any CDN or proxy on the way to revalidate instead of answering from a cache: a playlist
+     * the pipeline just re-uploaded must not be hidden behind an older copy. The app has no local
+     * HTTP cache, so this only affects intermediaries.
+     */
+    private fun Request.Builder.noCache(): Request.Builder =
+        header(HEADER_CACHE_CONTROL, "no-cache").header(HEADER_PRAGMA, "no-cache")
+
     private fun fileUrl(fileId: String): HttpUrl.Builder =
         config.apiBaseUrl.newBuilder()
             .addPathSegments("drive/v3/files")
@@ -140,7 +148,7 @@ class DriveClient(
             .addQueryParameter("key", config.apiKey)
 
     private fun apiRequest(url: HttpUrl, fileId: String, resourceKey: String?): Request =
-        Request.Builder().url(url).get().apply {
+        Request.Builder().url(url).get().noCache().apply {
             if (config.packageName.isNotBlank()) header(HEADER_ANDROID_PACKAGE, config.packageName)
             if (config.certSha1.isNotBlank()) header(HEADER_ANDROID_CERT, config.certSha1)
             if (!resourceKey.isNullOrBlank()) header(HEADER_RESOURCE_KEYS, "$fileId/$resourceKey")
@@ -204,7 +212,7 @@ class DriveClient(
             .apply { if (!resourceKey.isNullOrBlank()) addQueryParameter("resourcekey", resourceKey) }
             .build()
         // OkHttp adds Accept-Encoding: gzip itself and then decompresses transparently.
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder().url(url).get().noCache().build()
         val response = try {
             execute(request)
         } catch (e: IOException) {
@@ -367,6 +375,8 @@ class DriveClient(
     }
 
     companion object {
+        const val HEADER_CACHE_CONTROL = "Cache-Control"
+        const val HEADER_PRAGMA = "Pragma"
         const val HEADER_ANDROID_PACKAGE = "X-Android-Package"
         const val HEADER_ANDROID_CERT = "X-Android-Cert"
         const val HEADER_RESOURCE_KEYS = "X-Goog-Drive-Resource-Keys"

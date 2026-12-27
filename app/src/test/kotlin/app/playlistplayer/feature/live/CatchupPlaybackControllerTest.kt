@@ -211,4 +211,15 @@ class CatchupPlaybackControllerTest {
         assertThat(vm.state.value.error).isEqualTo(CatchupError.NOT_ELIGIBLE)
         assertThat(driver.plays).isEmpty()
     }
+
+    @Test
+    fun `catch-up player carries the programme blurb for the banner and drops a blank one`() = runTest(main.dispatcher) {
+        val withBlurb = CatchupPlayerViewModel(
+            request().copy(description = "  Contestants face a new mission. "), controller(), FakePlayerDriver(), clock = { now },
+        )
+        assertThat(withBlurb.state.value.description).isEqualTo("Contestants face a new mission.")
+        val blank = CatchupPlayerViewModel(request().copy(description = "   "), controller(), FakePlayerDriver(), clock = { now })
+        assertThat(blank.state.value.description).isNull()
+        assertThat(CatchupPlayerViewModel(request(), controller(), FakePlayerDriver(), clock = { now }).state.value.description).isNull()
+    }
 }

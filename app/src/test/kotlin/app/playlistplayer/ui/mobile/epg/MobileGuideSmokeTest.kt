@@ -202,7 +202,9 @@ class MobileGuideSmokeTest {
         show { MobileRoot(MobileRootDependencies(shared, guide = f.dependencies)) }
         idle()
         assertComposed()
-        // Lands on Live TV: group list beside the first group's grid.
+        // Lands on Live TV's Channels tab; the Guide tab shows the group list beside the first group's grid.
+        compose.onNodeWithTag(MobileLiveTvTags.TAB_GUIDE, useUnmergedTree = true).performClick()
+        idle()
         compose.onNodeWithTag(MobileLiveTvTags.GRID_PANE, useUnmergedTree = true).assertExists()
         assertThat(f.grid.calls).isNotEmpty()
     }

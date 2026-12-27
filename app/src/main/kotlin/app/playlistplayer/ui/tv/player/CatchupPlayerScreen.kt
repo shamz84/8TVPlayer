@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,8 +30,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -45,10 +49,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import app.playlistplayer.ui.common.formatClock
 import app.playlistplayer.ui.common.rememberTimeFormatter
+import app.playlistplayer.ui.common.programmeBlurb
 
 object CatchupPlayerTags {
     const val ROOT = "catchupPlayer.root"
     const val CONTROLS = "catchupPlayer.controls"
+    const val BLURB = "catchupPlayer.blurb"
 }
 
 /**
@@ -119,8 +125,10 @@ fun CatchupPlayerScreen(
 
         StatusBanner(state.status, Modifier.align(Alignment.TopCenter).padding(top = 32.dp))
 
-        if ((state.controlsVisible || state.seek != null || state.isPaused || state.ended) && !blocking) {
+        val controlsShown = (state.controlsVisible || state.seek != null || state.isPaused || state.ended) && !blocking
+        if (controlsShown) {
             CatchupControls(state, Modifier.align(Alignment.BottomCenter))
+            ProgrammeCorner(state, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 24.dp))
         }
 
         state.error?.let { error ->
@@ -138,9 +146,31 @@ fun CatchupPlayerScreen(
             )
         }
         if (state.error == null) {
-            state.status.error?.let { PlayerErrorPanel(it, onRetry = viewModel::retry, modifier = Modifier.align(Alignment.Center)) }
+            state.status.error?.let {
+                PlayerErrorPanel(it, onRetry = viewModel::retry, modifier = Modifier.align(Alignment.Center), onSwitchChannel = onExit)
+            }
         }
     }
+}
+
+/** Programme name in the top-right corner, e.g. "18:00 League Replay" (mockup). */
+@Composable
+private fun ProgrammeCorner(state: CatchupPlayerUiState, modifier: Modifier) {
+    val time = rememberTimeFormatter()
+    val title = state.title ?: return
+    val text = if (state.programmeStopMillis > state.programmeStartMillis) "${time(state.programmeStartMillis)} $title" else title
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .widthIn(max = 360.dp)
+            .background(Color(0x80000000), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -172,6 +202,16 @@ private fun CatchupControls(state: CatchupPlayerUiState, modifier: Modifier) {
                 Text(text = "${time(state.programmeStartMillis)} – ${time(state.programmeStopMillis)}", color = UiTokens.OnSurfaceMuted)
             }
             if (state.usesOtherVersion) state.versionLabel?.let { Text(text = stringResource(R.string.catchup_via_version, it), color = UiTokens.OnSurfaceMuted) }
+        }
+        programmeBlurb(state.description, state.title)?.let { blurb ->
+            Text(
+                text = blurb,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFFE0E0E0),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.75f).testTag(CatchupPlayerTags.BLURB),
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when {

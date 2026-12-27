@@ -44,12 +44,12 @@ class CategoryDisplayTest {
     }
 
     @Test
-    fun `phone category omits visible count and remains selectable`() {
+    fun `phone category shows its channel count and remains selectable`() {
         var opened = false
         compose.setContent {
             MobileTheme { GroupRow(group, selected = false, onOpen = { opened = true }) }
         }
-        compose.onNodeWithText("12345", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("12345", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Entertainment").assertExists().performClick()
         compose.runOnIdle { assertThat(opened).isTrue() }
     }

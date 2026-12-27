@@ -66,6 +66,13 @@
     <string name="vod_trending">Trending</string>
     <string name="vod_tmdb_credit">Powered by TMDB</string>
     <string name="vod_continue_watching">Continue watching</string>
+    <string name="vod_favourites">Favourites</string>
+    <string name="vod_search_movies">Search movies</string>
+    <string name="vod_search_tv_shows">Search TV shows</string>
+    <string name="vod_search_placeholder">Type a name</string>
+    <string name="vod_search_active">Search: %1$s</string>
+    <string name="vod_search_clear">Clear search</string>
+    <string name="vod_search_no_matches">Nothing found for “%1$s”.</string>
     <string name="vod_all_movies">All movies</string>
     <string name="vod_all_tv_shows">All TV shows</string>
     <string name="vod_sort_recently_added">Recently added</string>

@@ -93,8 +93,8 @@ class SeriesScreenTest {
         click("Season 2")
         assertThat(selectedSeason).isEqualTo(2)
         control("Season 2").performKeyInput { pressKey(Key.DirectionDown) }
-        control("Episode 1  ·  First").assertIsFocused()
-        click("Episode 1  ·  First")
+        control("First").assertIsFocused()
+        click("First")
         assertThat(played).isEqualTo(EpisodeKey(2, 1))
         assertThat(chosenLanguage).isNull()
     }
@@ -114,7 +114,7 @@ class SeriesScreenTest {
     @Test
     fun `menu on an episode offers mark as watched`() {
         show()
-        val episode = control("Episode 1  ·  First")
+        val episode = control("First")
         episode.performSemanticsAction(SemanticsActions.RequestFocus)
         episode.performKeyInput { pressKey(Key.Menu) }
         compose.waitForIdle()
@@ -128,7 +128,7 @@ class SeriesScreenTest {
     fun `menu on a started episode offers reset progress`() {
         progress = 0.01
         show()
-        val episode = control("Episode 1  ·  First")
+        val episode = control("First")
         episode.performSemanticsAction(SemanticsActions.RequestFocus)
         episode.performKeyInput { pressKey(Key.Menu) }
         compose.waitForIdle()
@@ -140,7 +140,7 @@ class SeriesScreenTest {
     @Test
     fun `menu on an unstarted episode has no reset`() {
         show()
-        val episode = control("Episode 1  ·  First")
+        val episode = control("First")
         episode.performSemanticsAction(SemanticsActions.RequestFocus)
         episode.performKeyInput { pressKey(Key.Menu) }
         compose.waitForIdle()

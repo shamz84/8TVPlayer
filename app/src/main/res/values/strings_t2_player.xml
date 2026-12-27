@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Full-screen live player overlay (mockup parity). -->
+    <string name="player_overlay_hint">Up/Down change channel · Back returns to the guide</string>
+    <string name="player_chip_live">LIVE</string>
+    <string name="player_chip_catchup">CATCH-UP</string>
+    <string name="player_channel_line">Ch %1$d · %2$s</string>
+    <string name="player_next_at">Next: %1$s · %2$s</string>
+    <string name="player_timeline_live">LIVE</string>
+
+    <!-- Error panels. -->
+    <string name="player_connection_limit_title_v2">Connection limit reached</string>
+    <string name="player_connection_limit_counts_v2">%1$d of %2$d connections in use. Stop a stream on another device to watch here.</string>
+    <string name="player_connection_limit_unknown_v2">All connections on this account are in use. Stop a stream on another device to watch here.</string>
+    <string name="player_account_expired_message_v2">Renew your subscription with your provider, then refresh the playlist.</string>
+    <string name="player_failed_tried_one">Tried 1 other version. None would start.</string>
+    <string name="player_failed_tried_many">Tried %1$d other versions. None would start.</string>
+    <string name="player_switch_channel">Switch channel</string>
+    <string name="player_open_settings">Open Settings</string>
+    <string name="player_dismiss">Dismiss</string>
+
+    <!-- Exit dialog. -->
+    <string name="exit_title_v2">Exit 8TV Player?</string>
+    <string name="exit_message_v2">Playback will stop. Hold Back at any time to open this prompt.</string>
+    <string name="exit_stay">Stay</string>
+</resources>

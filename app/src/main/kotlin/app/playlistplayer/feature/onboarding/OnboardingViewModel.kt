@@ -62,6 +62,8 @@ data class OnboardingUiState(
     val phase: OnboardingPhase = OnboardingPhase.Form,
     val stages: Map<OnboardingStage, StageStatus> = initialStages(xtreamEnabled = true),
     val error: OnboardingError? = null,
+    /** Connections in use for an [OnboardingError.ConnectionLimit] failure, when the provider said. */
+    val errorConnections: ConnectionUsage? = null,
     val playlistId: Long? = null,
     /** True when Xtream was requested but the downloaded playlist is not Xtream-shaped (sync turned it off). */
     val xtreamTurnedOff: Boolean = false,
@@ -218,7 +220,7 @@ class OnboardingViewModel(
     }
 
     fun dismissError() {
-        _state.update { it.copy(error = null) }
+        _state.update { it.copy(error = null, errorConnections = null) }
     }
 
     /** Starts the add. No-op unless [OnboardingUiState.canSubmit]. */
@@ -256,7 +258,7 @@ class OnboardingViewModel(
             }
             when (result) {
                 is OnboardingResult.Success -> onSuccess(result, requestedXtream = xtream)
-                is OnboardingResult.Failure -> onFailure(result.error)
+                is OnboardingResult.Failure -> onFailure(result.error, result.connections)
             }
             if (_state.value.allStagesTerminal || _state.value.phase == OnboardingPhase.Form) progressJob.cancel()
         }
@@ -266,6 +268,20 @@ class OnboardingViewModel(
     fun continueToApp(): Boolean {
         if (!_state.value.canContinue) return false
         _state.update { it.copy(phase = OnboardingPhase.Finished) }
+        return true
+    }
+
+    /**
+     * "Add another" after a successful add: back to an empty form. Only once the previous add has
+     * fully finished (every stage terminal and the add call returned), so its updates cannot reach
+     * the next one. Returns false otherwise.
+     */
+    fun addAnother(): Boolean {
+        val current = _state.value
+        if (current.phase != OnboardingPhase.Progress || !current.canContinue || !current.allStagesTerminal) return false
+        if (addJob?.isCompleted == false) return false
+        addJob = null
+        _state.value = OnboardingUiState()
         return true
     }
 
@@ -335,14 +351,14 @@ class OnboardingViewModel(
         }
     }
 
-    private fun onFailure(error: OnboardingError) {
+    private fun onFailure(error: OnboardingError, connections: ConnectionUsage? = null) {
         _state.update { s ->
             when {
                 s.phase != OnboardingPhase.Progress -> s
                 // Channels are already usable (e.g. the account expired during the catalog stage): warn, stay.
-                s.canContinue -> s.copy(error = error, stages = s.stages.mapValues { (_, v) -> if (v.isTerminal) v else StageStatus.Failed })
+                s.canContinue -> s.copy(error = error, errorConnections = connections, stages = s.stages.mapValues { (_, v) -> if (v.isTerminal) v else StageStatus.Failed })
                 // Keep the user on the form with the entered values so they can fix them.
-                else -> s.copy(phase = OnboardingPhase.Form, error = error, stages = initialStages(s.xtreamEnabled))
+                else -> s.copy(phase = OnboardingPhase.Form, error = error, errorConnections = connections, stages = initialStages(s.xtreamEnabled))
             }
         }
     }

@@ -1,12 +1,17 @@
 package app.playlistplayer.ui.tv.onboarding
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,12 +29,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -34,6 +49,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,7 +72,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import app.playlistplayer.R
+import app.playlistplayer.feature.onboarding.ConnectionUsage
 import app.playlistplayer.feature.onboarding.DriveIdValidation
+import app.playlistplayer.feature.onboarding.OnboardingError
 import app.playlistplayer.feature.onboarding.OnboardingPhase
 import app.playlistplayer.feature.onboarding.OnboardingStage
 import app.playlistplayer.feature.onboarding.OnboardingText
@@ -66,6 +86,7 @@ import app.playlistplayer.feature.onboarding.XtreamLinkResult
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.tv.components.TvButton
 import app.playlistplayer.ui.tv.components.TvTextField
+import app.playlistplayer.ui.tv.theme.TvDensity
 import app.playlistplayer.ui.tv.theme.TvDimens
 
 /** Test tags used by UI tests. */
@@ -82,6 +103,10 @@ object OnboardingTags {
     const val XTREAM_SERVER = "onboarding.xtreamServer"
     const val XTREAM_USERNAME = "onboarding.xtreamUsername"
     const val XTREAM_PASSWORD = "onboarding.xtreamPassword"
+    const val XTREAM_PASSWORD_TOGGLE = "onboarding.xtreamPasswordToggle"
+    const val ERROR_CARD = "onboarding.errorCard"
+    const val ERROR_DISMISS = "onboarding.errorDismiss"
+    const val ADD_ANOTHER = "onboarding.addAnother"
 }
 
 /** Callbacks of the onboarding UI, so [OnboardingContent] stays stateless. */
@@ -99,6 +124,8 @@ data class OnboardingActions(
     val onXtreamServerChanged: (String) -> Unit = {},
     val onXtreamUsernameChanged: (String) -> Unit = {},
     val onXtreamPasswordChanged: (String) -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onAddAnother: () -> Unit = {},
 )
 
 /**
@@ -142,6 +169,8 @@ fun OnboardingScreen(
                 onXtreamServerChanged = viewModel::onXtreamServerChanged,
                 onXtreamUsernameChanged = viewModel::onXtreamUsernameChanged,
                 onXtreamPasswordChanged = viewModel::onXtreamPasswordChanged,
+                onDismissError = viewModel::dismissError,
+                onAddAnother = { viewModel.addAnother() },
             )
         },
     )
@@ -154,17 +183,114 @@ fun OnboardingContent(
     actions: OnboardingActions,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(UiTokens.Background)
-            .padding(TvDimens.ScreenPadding),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        when (state.phase) {
-            OnboardingPhase.Form -> OnboardingForm(state, isFirstRun, actions)
-            OnboardingPhase.Progress, OnboardingPhase.Finished -> OnboardingProgressView(state, actions)
+    Row(modifier = modifier.fillMaxSize().background(UiTokens.Background)) {
+        OnboardingBrandPanel(modifier = Modifier.width(BRAND_PANEL_WIDTH).fillMaxHeight())
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(TvDimens.ScreenPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            when (state.phase) {
+                OnboardingPhase.Form -> OnboardingForm(state, isFirstRun, actions)
+                OnboardingPhase.Progress, OnboardingPhase.Finished -> OnboardingProgressView(state, actions)
+            }
         }
+    }
+}
+
+private val BRAND_PANEL_WIDTH = 240.dp
+
+/** Left panel (mockup): logo, name, one-line pitch and the three promises. Not focusable. */
+@Composable
+private fun OnboardingBrandPanel(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.background(Brush.linearGradient(listOf(UiTokens.SurfaceVariant, UiTokens.Background))),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(UiTokens.Surface, RoundedCornerShape(12.dp)),
+            )
+            Spacer(Modifier.padding(top = UiTokens.SpaceXs))
+            Text(
+                text = stringResource(R.string.onboarding_brand_name),
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                color = UiTokens.OnBackground,
+            )
+            Text(
+                text = stringResource(R.string.onboarding_brand_tagline),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                color = UiTokens.OnSurfaceMuted,
+            )
+            Spacer(Modifier.padding(top = UiTokens.SpaceS))
+            BrandPoint(stringResource(R.string.onboarding_brand_point_never_merged))
+            BrandPoint(stringResource(R.string.onboarding_brand_point_manage))
+            BrandPoint(stringResource(R.string.onboarding_brand_point_curated_guide))
+        }
+    }
+}
+
+@Composable
+private fun BrandPoint(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(modifier = Modifier.size(5.dp).background(UiTokens.Accent, CircleShape))
+        Text(text = text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), color = UiTokens.OnSurfaceMuted)
+    }
+}
+
+/** Failure card: title, explanation and Dismiss (mockup). */
+@Composable
+private fun OnboardingErrorCard(
+    error: OnboardingError,
+    connections: ConnectionUsage?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val usage = connections?.takeIf { error == OnboardingError.ConnectionLimit }
+    val title = if (usage != null) {
+        stringResource(R.string.onboarding_error_title_connection_limit_usage, usage.active, usage.max)
+    } else {
+        stringResource(OnboardingText.errorTitle(error))
+    }
+    val body = if (usage != null) {
+        stringResource(R.string.onboarding_error_connection_limit_usage, usage.active, usage.max)
+    } else {
+        stringResource(OnboardingText.errorMessage(error))
+    }
+    val shape = TvDensity.CardShape
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(UiTokens.Error.copy(alpha = 0.14f), shape)
+            .border(1.dp, UiTokens.Error.copy(alpha = 0.45f), shape)
+            .padding(12.dp)
+            .testTag(OnboardingTags.ERROR_CARD)
+            .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Assertive },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = UiTokens.OnBackground,
+            )
+            Text(text = body, style = MaterialTheme.typography.bodySmall, color = UiTokens.OnSurfaceMuted)
+        }
+        TvButton(
+            text = stringResource(R.string.onboarding_error_dismiss),
+            onClick = onDismiss,
+            modifier = Modifier.testTag(OnboardingTags.ERROR_DISMISS),
+        )
     }
 }
 
@@ -225,12 +351,7 @@ private fun OnboardingForm(state: OnboardingUiState, isFirstRun: Boolean, action
 
         // Error from the last attempt (the user stays on the form to fix the input).
         state.error?.let { error ->
-            Text(
-                text = stringResource(OnboardingText.errorMessage(error)),
-                style = MaterialTheme.typography.bodyLarge,
-                color = UiTokens.Error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-            )
+            OnboardingErrorCard(error, state.errorConnections, actions.onDismissError)
         }
 
         // 5. Continue
@@ -434,17 +555,86 @@ private fun XtreamLoginFields(state: OnboardingUiState, actions: OnboardingActio
             keyboardOptions = textKeyboard,
             keyboardActions = moveDown,
         )
-        // Shown as typed (like the M3U URL field) so it can be checked after D-pad entry.
-        TvTextField(
+        // Shown as typed by default (like the M3U URL field) so it can be checked after D-pad entry;
+        // Hide masks it.
+        var showPassword by rememberSaveable { mutableStateOf(true) }
+        PasswordField(
             value = state.xtreamPassword,
             onValueChange = actions.onXtreamPasswordChanged,
             label = stringResource(R.string.onboarding_xtream_password_label),
-            modifier = Modifier.testTag(OnboardingTags.XTREAM_PASSWORD),
+            shown = showPassword,
+            onToggleShown = { showPassword = !showPassword },
             keyboardOptions = textKeyboard,
             keyboardActions = moveDown,
             supportingText = stringResource(OnboardingText.xtreamHint(state.xtreamValidation)),
             supportingColor = if (state.xtreamValidation.isValid) UiTokens.Success else UiTokens.OnSurfaceMuted,
         )
+    }
+}
+
+/** Same look as [TvTextField], plus a Show / Hide button beside it that unmasks or masks the text. */
+@Composable
+private fun PasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    shown: Boolean,
+    onToggleShown: () -> Unit,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    supportingText: String,
+    supportingColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val style = MaterialTheme.typography.bodyLarge.copy(color = UiTokens.OnBackground)
+    val toggleLabel = stringResource(if (shown) R.string.onboarding_xtream_password_hide else R.string.onboarding_xtream_password_show)
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+        Text(text = label, style = MaterialTheme.typography.titleSmall, color = UiTokens.OnSurfaceMuted)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .scale(if (focused) 1.02f else 1f)
+                    .background(if (focused) UiTokens.SurfaceFocused else UiTokens.Surface, TvDimens.Shape)
+                    .border(
+                        androidx.compose.foundation.BorderStroke(
+                            if (focused) UiTokens.FocusBorderWidth else UiTokens.FocusBorderWidth / 3,
+                            if (focused) UiTokens.FocusBorder else UiTokens.SurfaceVariant,
+                        ),
+                        TvDimens.Shape,
+                    )
+                    .padding(horizontal = UiTokens.SpaceM, vertical = UiTokens.SpaceM)
+                    .testTag(OnboardingTags.XTREAM_PASSWORD)
+                    .semantics { contentDescription = label },
+                textStyle = style,
+                singleLine = true,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                interactionSource = interaction,
+                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                cursorBrush = SolidColor(UiTokens.Accent),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.onboarding_field_hint_empty),
+                            style = style.copy(color = UiTokens.OnSurfaceMuted),
+                        )
+                    }
+                    inner()
+                },
+            )
+            TvButton(
+                text = toggleLabel,
+                onClick = onToggleShown,
+                contentDescription = "$toggleLabel $label",
+                modifier = Modifier.testTag(OnboardingTags.XTREAM_PASSWORD_TOGGLE),
+            )
+        }
+        Text(text = supportingText, style = MaterialTheme.typography.bodySmall, color = supportingColor)
     }
 }
 
@@ -560,20 +750,22 @@ private fun OnboardingProgressView(state: OnboardingUiState, actions: Onboarding
             Text(stringResource(R.string.onboarding_xtream_turned_off), style = MaterialTheme.typography.bodyLarge, color = UiTokens.Warning)
         }
         state.error?.let { error ->
-            Text(
-                text = stringResource(OnboardingText.errorMessage(error)),
-                style = MaterialTheme.typography.bodyLarge,
-                color = UiTokens.Warning,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            OnboardingErrorCard(error, state.errorConnections, actions.onDismissError)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM)) {
             TvButton(
-                text = stringResource(R.string.onboarding_start_watching),
+                text = stringResource(R.string.onboarding_open_live_tv),
                 onClick = actions.onContinue,
                 enabled = state.canContinue,
                 modifier = Modifier.focusRequester(startFocus).testTag(OnboardingTags.START_WATCHING),
             )
+            if (state.canContinue && state.allStagesTerminal) {
+                TvButton(
+                    text = stringResource(R.string.onboarding_add_another),
+                    onClick = actions.onAddAnother,
+                    modifier = Modifier.testTag(OnboardingTags.ADD_ANOTHER),
+                )
+            }
             if (!state.canContinue) {
                 TvButton(
                     text = stringResource(R.string.common_cancel),

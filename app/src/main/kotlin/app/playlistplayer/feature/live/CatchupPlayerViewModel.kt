@@ -21,6 +21,7 @@ data class CatchupSeekPreview(val targetMs: Long, val stepMs: Long)
 data class CatchupPlayerUiState(
     val loading: Boolean = true,
     val title: String? = null,
+    val description: String? = null,
     val channelName: String? = null,
     /** Label of the version playing; differs from [channelName] when an other version has the archive. */
     val versionLabel: String? = null,
@@ -63,6 +64,7 @@ class CatchupPlayerViewModel(
     private val mutableState = MutableStateFlow(
         CatchupPlayerUiState(
             title = request.title,
+            description = request.description?.trim()?.takeIf { it.isNotEmpty() },
             channelName = request.channel.name,
             programmeStartMillis = request.programmeStartMillis,
             programmeStopMillis = request.programmeStopMillis,

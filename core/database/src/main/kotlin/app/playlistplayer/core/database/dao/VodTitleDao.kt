@@ -97,6 +97,41 @@ interface VodTitleDao {
     )
     suspend fun count(playlistId: Long, kind: String, filter: Boolean, hidden: List<String>): Int
 
+    /**
+     * Name search inside a section: [pattern] is a LIKE pattern over `normalizedTitle` (letters,
+     * digits and spaces only, so it needs no escaping). [order]: 0 = added, 1 = A–Z, anything else = year.
+     */
+    @Query(
+        """SELECT t.* FROM vod_title t
+           JOIN vod_title_state s ON s.playlistId = t.playlistId AND s.activeGeneration = t.generation
+           WHERE t.playlistId = :playlistId AND t.kind = :kind AND t.normalizedTitle LIKE :pattern
+             AND (:filter = 0 OR EXISTS (SELECT 1 FROM vod_title_item i
+                  WHERE i.playlistId = t.playlistId AND i.generation = t.generation AND i.titleKey = t.titleKey
+                    AND (i.categoryId IS NULL OR i.categoryId NOT IN (:hidden))))
+           ORDER BY CASE :order WHEN 0 THEN t.addedRank WHEN 1 THEN t.azRank ELSE t.yearRank END
+           LIMIT :limit OFFSET :offset""",
+    )
+    suspend fun searchPage(
+        playlistId: Long,
+        kind: String,
+        pattern: String,
+        filter: Boolean,
+        hidden: List<String>,
+        order: Int,
+        limit: Int,
+        offset: Int,
+    ): List<VodTitleEntity>
+
+    @Query(
+        """SELECT COUNT(*) FROM vod_title t
+           JOIN vod_title_state s ON s.playlistId = t.playlistId AND s.activeGeneration = t.generation
+           WHERE t.playlistId = :playlistId AND t.kind = :kind AND t.normalizedTitle LIKE :pattern
+             AND (:filter = 0 OR EXISTS (SELECT 1 FROM vod_title_item i
+                  WHERE i.playlistId = t.playlistId AND i.generation = t.generation AND i.titleKey = t.titleKey
+                    AND (i.categoryId IS NULL OR i.categoryId NOT IN (:hidden))))""",
+    )
+    suspend fun searchCount(playlistId: Long, kind: String, pattern: String, filter: Boolean, hidden: List<String>): Int
+
     // ---- lookups ----
 
     @Query(

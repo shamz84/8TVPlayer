@@ -96,6 +96,31 @@ class DriveClientTest {
     }
 
     @Test
+    fun everyDriveRequestAsksForFreshData() {
+        server.enqueue(metadata(md5 = "new"))
+        server.enqueue(m3u())
+
+        fetch(previous = SourceVersion(md5 = "old"))
+
+        repeat(2) {
+            val request = server.takeRequest()
+            assertThat(request.headers["Cache-Control"]).isEqualTo("no-cache")
+            assertThat(request.headers["Pragma"]).isEqualTo("no-cache")
+        }
+    }
+
+    @Test
+    fun fallbackDownloadAsksForFreshData() {
+        server.enqueue(m3u())
+
+        fetch(c = newClient(apiKey = ""))
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/uc/download")
+        assertThat(request.headers["Cache-Control"]).isEqualTo("no-cache")
+    }
+
+    @Test
     fun changedMd5DownloadsMediaWithAndroidHeaders() {
         server.enqueue(metadata(md5 = "new"))
         server.enqueue(m3u())

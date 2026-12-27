@@ -2,8 +2,15 @@ package app.playlistplayer.ui.tv.shell
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.tv.material3.Border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.playlistplayer.ui.tv.components.TvDialog as Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,7 +58,7 @@ import app.playlistplayer.ui.tv.theme.TvDebugColors
 import app.playlistplayer.ui.tv.theme.TvDimens
 import app.playlistplayer.ui.tv.theme.debugTint
 
-private val RAIL_WIDTH = 52.dp
+private val RAIL_WIDTH = 46.dp
 
 object ShellTags {
     const val RAIL = "shell.rail"
@@ -110,29 +118,44 @@ fun TvShell(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(RAIL_WIDTH)
+                .background(UiTokens.Surface)
                 .debugTint(TvDebugColors.Rail)
-                .padding(horizontal = 4.dp)
+                .padding(horizontal = 3.dp, vertical = 14.dp)
                 .testTag(ShellTags.RAIL)
                 .semantics { contentDescription = railDescription }
                 .selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Destination.entries.forEach { destination ->
+            // Brand tile (mockup: 56 px tile with the 8player mark).
+            Box(
+                modifier = Modifier.padding(bottom = 11.dp).size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF192C3D)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+            Destination.entries.sortedBy { it == Destination.Settings }.forEach { destination ->
+                if (destination == Destination.Settings) Spacer(Modifier.weight(1f))
                 val label = stringResource(destination.labelRes())
                 val description = stringResource(R.string.nav_item_description, label)
                 val selected = state.current == destination
                 Surface(
                     onClick = { viewModel.select(destination) },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(36.dp)
                         .focusRequester(railRequesters.getValue(destination))
                         .onFocusChanged { if (it.isFocused) viewModel.onRailItemFocused(destination) }
                         .testTag(ShellTags.railItem(destination))
                         .semantics { contentDescription = description },
-                    shape = ClickableSurfaceDefaults.shape(TvDimens.Shape),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = UiTokens.FocusScale),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = TvDimens.FocusBorder),
+                    border = ClickableSurfaceDefaults.border(
+                        focusedBorder = Border(border = BorderStroke(UiTokens.FocusBorderWidth, UiTokens.FocusBorder), shape = RoundedCornerShape(9.dp)),
+                    ),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = if (selected) UiTokens.SurfaceVariant else Color.Transparent,
                         focusedContainerColor = UiTokens.SurfaceFocused,
@@ -165,8 +188,8 @@ fun TvShell(
 
 @Composable
 internal fun ExitDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    val stayFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { stayFocus.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).testTag(ShellTags.EXIT_DIALOG),
@@ -177,14 +200,14 @@ internal fun ExitDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
                 modifier = Modifier.padding(UiTokens.SpaceXl),
                 verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceM),
             ) {
-                Text(stringResource(R.string.exit_title), style = MaterialTheme.typography.headlineSmall, color = UiTokens.OnBackground)
-                Text(stringResource(R.string.exit_message), style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted)
+                Text(stringResource(R.string.exit_title_v2), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = UiTokens.OnBackground)
+                Text(stringResource(R.string.exit_message_v2), style = MaterialTheme.typography.bodyLarge, color = UiTokens.OnSurfaceMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceM)) {
-                    // Cancel takes focus first: an accidental double Back must not close the app.
+                    // Stay takes focus first: an accidental double Back must not close the app.
                     TvButton(
-                        text = stringResource(R.string.common_cancel),
+                        text = stringResource(R.string.exit_stay),
                         onClick = onDismiss,
-                        modifier = Modifier.focusRequester(cancelFocus),
+                        modifier = Modifier.focusRequester(stayFocus),
                     )
                     TvButton(text = stringResource(R.string.exit_confirm), onClick = onConfirm)
                 }

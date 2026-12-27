@@ -70,9 +70,22 @@ enum class OnboardingError {
     /** Provider reports the Xtream account expired or disabled. */
     AccountExpired,
 
+    /**
+     * The Xtream provider refused the username or password (distinct from an expired account).
+     * The onboarder maps its authentication failure here; until it does, a refused login shows as
+     * [AccountExpired].
+     */
+    CredentialsRejected,
+
+    /** The Xtream account has no free connection. Pass [ConnectionUsage] with the failure when known. */
+    ConnectionLimit,
+
     /** Anything else; shown as a generic failure. */
     Other,
 }
+
+/** Connections in use ([active]) out of the account's maximum ([max]), for the "n of m" message. */
+data class ConnectionUsage(val active: Int, val max: Int)
 
 sealed interface OnboardingResult {
     /**
@@ -81,7 +94,7 @@ sealed interface OnboardingResult {
      */
     data class Success(val playlistId: Long, val xtreamEnabled: Boolean) : OnboardingResult
 
-    data class Failure(val error: OnboardingError) : OnboardingResult
+    data class Failure(val error: OnboardingError, val connections: ConnectionUsage? = null) : OnboardingResult
 }
 
 /**

@@ -44,6 +44,7 @@
     <string name="epg_no_guide_data">No guide data</string>
     <string name="epg_empty_group">This group has no channels.</string>
     <string name="epg_load_failed">Couldn\'t load the guide.</string>
+    <string name="epg_load_failed_retrying">Guide data couldn\'t load. Channels are still available; trying again shortly.</string>
     <string name="epg_today">Today</string>
     <string name="epg_yesterday">Yesterday</string>
     <string name="epg_tomorrow">Tomorrow</string>
@@ -61,7 +62,21 @@
     <string name="epg_details_airing">On now</string>
     <!-- U21 / U22: Live TV preview and the last-channel shortcut. -->
     <string name="player_last_channel">Last channel</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_resume">Resume</string>
+    <string name="player_back_10">Back 10 s</string>
+    <string name="player_forward_30">Forward 30 s</string>
+    <string name="player_go_live">Go live</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_behind_live">%1$s behind live</string>
+    <string name="player_pause_unavailable_storage">Not enough free storage to pause live TV</string>
+    <string name="player_pause_unavailable_disk">Live TV cannot be paused: the storage could not be written</string>
+    <string name="player_pause_skipped_ahead">Paused too long for the buffer: playback jumped forward</string>
     <string name="livetv_catchup_badge">Catch-up</string>
+    <string name="player_options">Options</string>
+    <string name="livetv_status_live">LIVE</string>
+    <string name="livetv_status_earlier">EARLIER</string>
+    <string name="livetv_status_next">UP NEXT</string>
     <string name="livetv_order_title">Playlist order</string>
     <string name="livetv_recent_title">Recent channels</string>
     <string name="livetv_recent_empty">Channels you watch will appear here.</string>

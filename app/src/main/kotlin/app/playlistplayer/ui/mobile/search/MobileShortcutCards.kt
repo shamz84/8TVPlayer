@@ -22,16 +22,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.playlistplayer.R
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.mobile.MobileDimens
+import app.playlistplayer.ui.mobile.livetv.ChannelArt
+import app.playlistplayer.ui.mobile.livetv.ThinProgress
 import app.playlistplayer.ui.mobile.vod.Poster
-import coil3.compose.AsyncImage
 
 // Touch cards shared by the phone search and home screens.
 
@@ -57,31 +61,54 @@ internal fun MobileCardRow(modifier: Modifier = Modifier, content: LazyListScope
     )
 }
 
-/** A channel card (min 48 dp touch target): logo, name and group/playlist line. */
+/**
+ * A channel card (min 48 dp touch target): logo over the channel's gradient, name, the group /
+ * playlist line, and (when known) what is on now, what is next and a progress bar (0..1).
+ */
 @Composable
-internal fun MobileChannelCard(name: String, subtitle: String, logo: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MobileChannelCard(
+    name: String,
+    subtitle: String,
+    logo: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    nowTitle: String? = null,
+    nextTitle: String? = null,
+    progress: Float? = null,
+) {
+    val nextLine = nextTitle?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.p1ph_card_next, it) }
+    val nowLine = nowTitle?.takeIf { it.isNotBlank() }
     Card(
         onClick = onClick,
         modifier = modifier
             .width(MOBILE_CHANNEL_CARD_WIDTH)
             .sizeIn(minHeight = MobileDimens.MinTouchTarget)
-            .semantics(mergeDescendants = true) { contentDescription = "$name, $subtitle" },
+            .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(name, subtitle, nowLine, nextLine).joinToString(", ") },
         colors = CardDefaults.cardColors(containerColor = UiTokens.Surface),
     ) {
-        Row(
-            modifier = Modifier.padding(UiTokens.SpaceS),
-            horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.size(40.dp).background(UiTokens.SurfaceVariant, MaterialTheme.shapes.small)) {
-                if (!logo.isNullOrBlank()) {
-                    AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        Column {
+            Box(modifier = Modifier.fillMaxWidth().height(80.dp)) {
+                ChannelArt(name, logo, Modifier.fillMaxSize(), shape = RectangleShape)
+                if (progress != null) {
+                    ThinProgress(
+                        fraction = progress,
+                        modifier = Modifier.align(Alignment.BottomStart),
+                        track = Color.Black.copy(alpha = 0.35f),
+                        fill = Color.White,
+                    )
                 }
             }
-            Column {
-                Text(text = name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(modifier = Modifier.padding(UiTokens.SpaceS), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    text = subtitle,
+                    text = nowLine ?: subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (nowLine != null) UiTokens.OnBackground else UiTokens.OnSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = nextLine ?: if (nowLine != null) subtitle else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = UiTokens.OnSurfaceMuted,
                     maxLines = 1,

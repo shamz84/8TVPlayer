@@ -83,6 +83,8 @@ data class PlaylistSummary(
     val lastAttemptAt: Long?,
     /** When the channel list last changed. */
     val contentUpdatedAt: Long?,
+    /** When the source file was last modified (Drive `modifiedTime`); null for sources that do not report it. */
+    val sourceModifiedTime: Long? = null,
     val health: SyncHealth,
     /** Kind and redacted message of the last playlist sync failure (see `SourceError` kinds). */
     val failureKind: String?,
@@ -218,6 +220,7 @@ class PlaylistRepository(
             lastSuccessAt = sync?.lastSuccessAt,
             lastAttemptAt = sync?.lastAttemptAt,
             contentUpdatedAt = sync?.contentUpdatedAt,
+            sourceModifiedTime = sync?.sourceModifiedTime,
             health = health,
             failureKind = sync?.lastFailureKind,
             failureMessage = sync?.lastFailureMessage,
@@ -337,14 +340,15 @@ class PlaylistRepository(
         return PlaylistActionResult.Done
     }
 
+    /** A refresh the user asked for: always downloads the playlist file, never answers "unchanged" (R49). */
     suspend fun refresh(playlistId: Long): PlaylistActionResult {
         playlistStore.playlist(playlistId) ?: return PlaylistActionResult.NotFound
-        scheduler.refreshNow(playlistId)
+        scheduler.refreshNow(playlistId, forcePlaylist = true)
         return PlaylistActionResult.Done
     }
 
     suspend fun refreshAll() {
-        scheduler.refreshAll()
+        scheduler.refreshAll(forcePlaylist = true)
     }
 
     /** Re-imports the guide now (the catalog step only runs if it is due). */

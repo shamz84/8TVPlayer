@@ -71,11 +71,15 @@ data class PipelineHandle(val playlistId: Long, val steps: Map<PipelineStep, UUI
  * implementation; features depend on this interface so they can be tested with a fake.
  */
 interface PlaylistSyncScheduler {
-    /** Queues a full refresh of [playlistId] (reuses one already waiting). */
-    suspend fun refreshNow(playlistId: Long): PipelineHandle
+    /**
+     * Queues a full refresh of [playlistId] (reuses one already waiting). With [forcePlaylist] the
+     * playlist file is always downloaded, ignoring its stored fingerprint (user-started refresh);
+     * the catalog and guide steps keep their own due-checks.
+     */
+    suspend fun refreshNow(playlistId: Long, forcePlaylist: Boolean = false): PipelineHandle
 
-    /** Queues a refresh of every playlist, in creation order. */
-    suspend fun refreshAll(): List<PipelineHandle>
+    /** Queues a refresh of every playlist, in creation order; [forcePlaylist] as for [refreshNow]. */
+    suspend fun refreshAll(forcePlaylist: Boolean = false): List<PipelineHandle>
 
     /** Queues only the catalog and guide steps (e.g. after onboarding's inline playlist sync, or Xtream turned on). */
     suspend fun syncCatalogAndGuide(playlistId: Long, forceCatalog: Boolean = false, forceGuide: Boolean = false): PipelineHandle
@@ -131,13 +135,14 @@ class PlaylistOrchestrator(
 ) : PlaylistSyncScheduler {
     private val mutex = Mutex()
 
-    override suspend fun refreshNow(playlistId: Long): PipelineHandle = mutex.withLock {
-        pendingHandle(playlistId, PipelineStep.PLAYLIST, needForce = false)?.let { return@withLock it }
-        append(playlistId, PipelineStep.entries.map { StepRequest(it, force = false) })
+    override suspend fun refreshNow(playlistId: Long, forcePlaylist: Boolean): PipelineHandle = mutex.withLock {
+        pendingHandle(playlistId, PipelineStep.PLAYLIST, needForce = forcePlaylist)?.let { return@withLock it }
+        // Only the playlist step is forced: forcing the catalog or guide would re-download them in full.
+        append(playlistId, PipelineStep.entries.map { StepRequest(it, force = forcePlaylist && it == PipelineStep.PLAYLIST) })
     }
 
-    override suspend fun refreshAll(): List<PipelineHandle> =
-        playlistStore.playlists().map { refreshNow(it.id) }
+    override suspend fun refreshAll(forcePlaylist: Boolean): List<PipelineHandle> =
+        playlistStore.playlists().map { refreshNow(it.id, forcePlaylist) }
 
     override suspend fun syncCatalogAndGuide(playlistId: Long, forceCatalog: Boolean, forceGuide: Boolean): PipelineHandle =
         mutex.withLock {
@@ -340,12 +345,12 @@ class PipelineSteps(
 ) : PipelineStepRunner {
     override suspend fun run(step: PipelineStep, playlistId: Long, force: Boolean, previous: Map<PipelineStep, String>): StepResult =
         when (step) {
-            PipelineStep.PLAYLIST -> playlist(playlistId)
+            PipelineStep.PLAYLIST -> playlist(playlistId, force)
             PipelineStep.CATALOG -> catalog(playlistId, force, previous)
             PipelineStep.GUIDE -> guide(playlistId, force, previous)
         }
 
-    private suspend fun playlist(playlistId: Long): StepResult = when (val outcome = playlistSyncer().sync(playlistId)) {
+    private suspend fun playlist(playlistId: Long, force: Boolean): StepResult = when (val outcome = playlistSyncer().sync(playlistId, force)) {
         is SyncOutcome.Failed -> StepResult(outcome.name, outcome.kind, retryable = outcome.retryable)
         else -> StepResult(outcome.name)
     }

@@ -3,6 +3,7 @@ package app.playlistplayer.ui.mobile.player
 import app.playlistplayer.ui.common.ScreenWakePolicy
 import app.playlistplayer.ui.common.KeepScreenOn
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -98,9 +99,15 @@ fun MobileLivePlayerScreen(
     var versionsOpen by remember { mutableStateOf(false) }
     var tracksOpen by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf(TrackSelectionModel()) }
+    var pictureOpen by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    val pipAvailable = remember(activity) { canEnterPictureInPicture(activity) }
+    val timeshift by controller.timeshiftState.collectAsStateWithLifecycle()
+    var paused by remember { mutableStateOf(false) }
     KeepScreenOn(!unavailable && ScreenWakePolicy.isActive(playbackState))
 
     LaunchedEffect(row?.playlistId, row?.ordinal) {
+        paused = false
         sources = null
         unavailable = false
         if (row == null || !row.isPlayable) {
@@ -122,8 +129,8 @@ fun MobileLivePlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, interactions, versionsOpen, tracksOpen) {
-        if (controlsVisible && !versionsOpen && !tracksOpen) {
+    LaunchedEffect(controlsVisible, interactions, versionsOpen, tracksOpen, pictureOpen, paused) {
+        if (controlsVisible && !versionsOpen && !tracksOpen && !pictureOpen && !paused) {
             delay(PlayerGestures.CONTROLS_TIMEOUT_MS)
             controlsVisible = false
         }
@@ -142,7 +149,7 @@ fun MobileLivePlayerScreen(
         }
     }
 
-    BackHandler { exit() }
+    BackHandler { if (pictureOpen) pictureOpen = false else exit() }
 
     val navigator = remember(channels) { ChannelNavigator.forRows(channels) }
     val previous = navigator.channelDown(index)
@@ -155,7 +162,11 @@ fun MobileLivePlayerScreen(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = {
-                        controlsVisible = !controlsVisible
+                        if (pictureOpen) {
+                            pictureOpen = false
+                        } else {
+                            controlsVisible = !controlsVisible
+                        }
                         interactions++
                     })
                 },
@@ -196,9 +207,44 @@ fun MobileLivePlayerScreen(
                         PlayerIconButton("⧉", stringResource(R.string.mobile_other_versions), { versionsOpen = true })
                     }
                     if (tracks.hasChoices) PlayerIconButton("💬", stringResource(R.string.vod_tracks), { tracksOpen = true })
+                    PlayerToolButton(PlayerTool("\u26F6", stringResource(R.string.p2_picture), pictureOpen) { pictureOpen = !pictureOpen })
+                    if (pipAvailable) {
+                        PlayerIconButton("\u25A3", stringResource(R.string.p2_pip), {
+                            pictureOpen = false
+                            controlsVisible = false
+                            enterPictureInPicture(activity)
+                        })
+                    }
                 }
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).safeDrawingPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                TimeshiftControls(
+                    ts = timeshift,
+                    canPause = timeshift.enabled && sources != null && uiState.error == null,
+                    paused = paused,
+                    onTogglePause = {
+                        if (paused) {
+                            controller.resume()
+                            paused = false
+                        } else if (controller.pauseLive()) {
+                            paused = true
+                        }
+                        interactions++
+                    },
+                    onSkip = { delta ->
+                        if (controller.skip(delta)) paused = false
+                        interactions++
+                    },
+                    onGoLive = {
+                        controller.goLive()
+                        paused = false
+                        interactions++
+                    },
+                )
                 Row(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).safeDrawingPadding().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -211,7 +257,12 @@ fun MobileLivePlayerScreen(
                         PlayerIconButton("⏭", stringResource(R.string.mobile_next_channel), { onChannelChanged(next); interactions++ })
                     }
                 }
+                }
             }
+        }
+
+        if (pictureOpen) {
+            PicturePanel(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 56.dp, end = 8.dp, bottom = 8.dp))
         }
 
         uiState.error?.let { error -> PlayerErrorPanel(error, onRetry = controller::retry, modifier = Modifier.align(Alignment.Center)) }

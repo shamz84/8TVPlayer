@@ -79,6 +79,18 @@ enum class VideoScaling(val forcedAspect: Float? = null) {
     fun next(): VideoScaling = entries[(ordinal + 1) % entries.size]
 }
 
+/**
+ * How much storage live-TV pause / rewind may use (R44, R47): the ring file's size. Off by default,
+ * because it writes to flash while a channel is paused. Names are stored, so do not rename them.
+ */
+enum class PauseBufferSize(val megabytes: Int) {
+    OFF(0), SMALL(256), MEDIUM(512), LARGE(1024);
+
+    val bytes: Long get() = megabytes * 1024L * 1024L
+
+    fun next(): PauseBufferSize = entries[(ordinal + 1) % entries.size]
+}
+
 enum class AppTheme {
     MIDNIGHT_BLUE, CINEMA_EMBER, GRAPHITE;
 
@@ -109,6 +121,7 @@ data class PlaybackPreferences(
     val showClock: Boolean = false,
     val showVideoInfo: Boolean = false,
     val showVodDiagnostics: Boolean = false,
+    val pauseBuffer: PauseBufferSize = PauseBufferSize.MEDIUM,
 ) {
     init {
         require(catchupOffsetHours in CATCHUP_OFFSET_RANGE) { "catch-up offset out of range" }
@@ -155,6 +168,8 @@ data class AppPreferences(
     /** Playlist ids in the order the user wants them listed in Live TV; unlisted playlists follow in the order added. */
     val playlistOrder: List<Long> = emptyList(),
     val theme: AppTheme = AppTheme.MIDNIGHT_BLUE,
+    /** Most recent global searches (newest first), shown in Search's idle state. */
+    val recentSearches: List<String> = emptyList(),
 )
 
 /**
@@ -179,12 +194,17 @@ object PreferencesCodec {
     const val KEY_SHOW_CLOCK = "playback.showClock"
     const val KEY_SHOW_VIDEO_INFO = "playback.showVideoInfo"
     const val KEY_SHOW_VOD_DIAGNOSTICS = "playback.showVodDiagnostics"
+    const val KEY_PAUSE_BUFFER = "playback.pauseBuffer"
     const val KEY_REFRESH_HOURS = "sync.refreshIntervalHours"
     const val KEY_STALE_DAYS = "sync.staleWarningDays"
     const val KEY_GUIDE_REFRESH_HOURS = "sync.guideRefreshHours"
     const val KEY_PLAYLIST_ORDER = "live.playlistOrder"
     const val KEY_THEME = "app.theme"
+    const val KEY_RECENT_SEARCHES = "search.recent"
     private const val VERSION = "1"
+
+    /** Recent searches kept (newest first). */
+    const val MAX_RECENT_SEARCHES = 8
 
     /** Stored subtitle value for an explicit "Off"; missing or empty means the default (English). */
     const val SUBTITLES_OFF = "off"
@@ -206,11 +226,13 @@ object PreferencesCodec {
         KEY_SHOW_CLOCK to prefs.playback.showClock.toString(),
         KEY_SHOW_VIDEO_INFO to prefs.playback.showVideoInfo.toString(),
         KEY_SHOW_VOD_DIAGNOSTICS to prefs.playback.showVodDiagnostics.toString(),
+        KEY_PAUSE_BUFFER to prefs.playback.pauseBuffer.name,
         KEY_REFRESH_HOURS to prefs.sync.refreshIntervalHours.toString(),
         KEY_STALE_DAYS to prefs.sync.staleWarningDays.toString(),
         KEY_GUIDE_REFRESH_HOURS to prefs.sync.guideRefreshHours.toString(),
         KEY_PLAYLIST_ORDER to prefs.playlistOrder.joinToString(","),
         KEY_THEME to prefs.theme.name,
+        KEY_RECENT_SEARCHES to prefs.recentSearches.joinToString("\n"),
     )
 
     fun decode(map: Map<String, String>): AppPreferences {
@@ -239,6 +261,7 @@ object PreferencesCodec {
                 showClock = boolOr(map[KEY_SHOW_CLOCK], d.playback.showClock),
                 showVideoInfo = boolOr(map[KEY_SHOW_VIDEO_INFO], d.playback.showVideoInfo),
                 showVodDiagnostics = boolOr(map[KEY_SHOW_VOD_DIAGNOSTICS], d.playback.showVodDiagnostics),
+                pauseBuffer = enumOr(map[KEY_PAUSE_BUFFER], d.playback.pauseBuffer),
                 subtitleLanguage = map[KEY_SUBTITLE_LANGUAGE]?.trim().let { v ->
                     if (v == SUBTITLES_OFF) null else languageOrNull(v) ?: d.playback.subtitleLanguage
                 },
@@ -250,6 +273,7 @@ object PreferencesCodec {
             ),
             playlistOrder = map[KEY_PLAYLIST_ORDER].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.distinct(),
             theme = enumOr(map[KEY_THEME], d.theme),
+            recentSearches = map[KEY_RECENT_SEARCHES].orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_RECENT_SEARCHES),
         )
     }
 

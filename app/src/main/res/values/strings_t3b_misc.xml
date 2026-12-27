@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TV Search: idle state, badges, key hints and toasts -->
+    <string name="search_recent_title">Recent searches</string>
+    <string name="search_recent_clear">Clear</string>
+    <string name="search_recent_clear_description">Clear recent searches</string>
+    <string name="search_trending_title">Trending now</string>
+    <string name="search_badge_live_catchup">LIVE · CATCH-UP</string>
+    <string name="search_now_playing">Now: %1$s</string>
+    <string name="search_favourite_description">favourite</string>
+    <string name="search_hint_key_ok">OK</string>
+    <string name="search_hint_key_menu">Menu</string>
+    <string name="search_hint_key_info">Info</string>
+    <string name="search_hint_key_back">Back</string>
+    <string name="search_hint_open">Open</string>
+    <string name="search_hint_favourite">Favourite</string>
+    <string name="search_hint_details">Details</string>
+    <string name="search_hint_clear_exit">Clear / Exit</string>
+    <string name="search_toast_favourite_added">Added %1$s to favourites</string>
+    <string name="search_toast_favourite_removed">Removed %1$s from favourites</string>
+    <string name="search_toast_favourite_failed">Couldn\'t change favourites for %1$s</string>
+    <string name="search_toast_info_live">%1$s · %2$s · %3$s</string>
+    <string name="search_toast_info_title">%1$s · %2$s</string>
+
+    <!-- TV Settings: rail summaries, key hints and rail descriptions -->
+    <string name="settings_rail_playlists_none">No playlists yet</string>
+    <string name="settings_rail_playlists_one">1 source · refresh every %1$d h</string>
+    <string name="settings_rail_playlists_many">%1$d sources · refresh every %2$d h</string>
+    <string name="settings_rail_guide_custom">Custom guide set · every %1$d h</string>
+    <string name="settings_rail_guide_provider">Provider guide · every %1$d h</string>
+    <string name="settings_rail_playback">%1$s · pause %2$s · catch-up %3$s</string>
+    <string name="settings_rail_content_one">1 language · %1$s</string>
+    <string name="settings_rail_content_many">%1$d languages · %2$s</string>
+    <string name="settings_rail_pin_on">%1$s · PIN on</string>
+    <string name="settings_rail_app">%1$s · %2$s</string>
+    <string name="settings_rail_sync_on">watch sync on</string>
+    <string name="settings_rail_sync_off">watch sync off</string>
+    <string name="settings_hint_key_ok">OK</string>
+    <string name="settings_hint_key_info">Info</string>
+    <string name="settings_hint_key_back">Back</string>
+    <string name="settings_hint_change">Change</string>
+    <string name="settings_hint_about">About</string>
+    <string name="settings_hint_back">Categories</string>
+    <string name="settings_rail_info_playlists">Playlists: add, order and refresh</string>
+    <string name="settings_rail_info_guide">Programme guide sources and refresh</string>
+    <string name="settings_rail_info_playback">Stream format, picture, audio and catch-up</string>
+    <string name="settings_rail_info_content">Languages, quality, PIN and locked groups</string>
+    <string name="settings_rail_info_app">Theme, watch sync and reset</string>
+
+    <!-- TV Onboarding: brand panel, error cards, finish actions -->
+    <string name="onboarding_brand_name">8player</string>
+    <string name="onboarding_brand_tagline">Add your playlist once. Live TV, the guide, movies and TV shows are ready in a minute.</string>
+    <string name="onboarding_brand_point_never_merged">Playlists are never merged</string>
+    <string name="onboarding_brand_point_manage">Rename, refresh or remove any time</string>
+    <string name="onboarding_brand_point_curated_guide">Curated guide on by default</string>
+    <string name="onboarding_error_dismiss">Dismiss</string>
+    <string name="onboarding_error_credentials_rejected">The provider didn\'t accept this username and password. Check the login details with your provider and try again.</string>
+    <string name="onboarding_error_connection_limit">All connections on this account are in use. Stop a stream on another device, then try again.</string>
+    <string name="onboarding_error_connection_limit_usage">%1$d of %2$d connections in use. Stop a stream on another device, then try again.</string>
+    <string name="onboarding_error_title_not_found_or_not_shared">File not found</string>
+    <string name="onboarding_error_title_not_shared">Drive file is not shared</string>
+    <string name="onboarding_error_title_quota_exceeded">Google Drive is busy</string>
+    <string name="onboarding_error_title_network">Couldn\'t connect</string>
+    <string name="onboarding_error_title_invalid_input">Not a playable playlist</string>
+    <string name="onboarding_error_title_account_expired">Account expired</string>
+    <string name="onboarding_error_title_credentials_rejected">Username or password rejected</string>
+    <string name="onboarding_error_title_connection_limit">Connection limit reached</string>
+    <string name="onboarding_error_title_connection_limit_usage">Connection limit reached (%1$d of %2$d)</string>
+    <string name="onboarding_error_title_other">Something went wrong</string>
+    <string name="onboarding_open_live_tv">Open Live TV</string>
+    <string name="onboarding_add_another">Add another</string>
+</resources>

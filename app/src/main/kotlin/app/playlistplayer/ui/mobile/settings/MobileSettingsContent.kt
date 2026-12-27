@@ -5,21 +5,33 @@ import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import app.playlistplayer.feature.settings.WatchSyncUiState
 import app.playlistplayer.core.sync.household.GoogleSession
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -48,12 +60,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.playlistplayer.BuildConfig
 import app.playlistplayer.R
 import app.playlistplayer.core.player.url.LiveFormatPreference
+import app.playlistplayer.feature.settings.AppTheme
+import app.playlistplayer.feature.settings.PauseBufferSize
+import app.playlistplayer.feature.settings.VideoScaling
+import app.playlistplayer.ui.common.paletteFor
 import app.playlistplayer.feature.onboarding.SourceInput
 import app.playlistplayer.feature.playlists.PlaylistSummary
 import app.playlistplayer.feature.playlists.SyncHealth
-import app.playlistplayer.feature.settings.GroupVisibilityState
 import app.playlistplayer.feature.settings.GuideUiState
 import app.playlistplayer.feature.settings.LanguageCatalog
 import app.playlistplayer.feature.settings.OverrideTestState
@@ -181,6 +197,81 @@ private fun StepperRow(title: String, value: String, onDecrease: () -> Unit, onI
     )
 }
 
+/** [presets] plus [current] when it is not one of them, ascending (so a stored non-preset value stays selectable). */
+internal fun presetsWith(presets: List<Int>, current: Int): List<Int> = (presets + current).distinct().sorted()
+
+/**
+ * A titled single-choice setting shown as a wrapping group of chips (the mockup's control for every
+ * pick-one setting). [options] are value/label pairs; the chip equal to [selected] is highlighted.
+ * [extra] adds trailing content to the chip group (for example a "More…" chip).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> ChipChoiceRow(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    enabled: Boolean = true,
+    extra: (@Composable () -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceS),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        supporting?.let { Muted(it) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+            verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
+        ) {
+            options.forEach { (value, label) ->
+                FilterChip(
+                    selected = value == selected,
+                    onClick = { onSelect(value) },
+                    enabled = enabled,
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = UiTokens.Accent,
+                        selectedLabelColor = UiTokens.OnAccent,
+                    ),
+                )
+            }
+            extra?.invoke()
+        }
+    }
+}
+
+@StringRes
+private fun pauseBufferLabel(size: PauseBufferSize): Int = when (size) {
+    PauseBufferSize.OFF -> R.string.settings_pause_buffer_off
+    PauseBufferSize.SMALL -> R.string.settings_pause_buffer_small
+    PauseBufferSize.MEDIUM -> R.string.settings_pause_buffer_medium
+    PauseBufferSize.LARGE -> R.string.settings_pause_buffer_large
+}
+
+/** Short chip labels for the picture formats (the long ones are used on TV). */
+@StringRes
+private fun pictureChipLabel(scaling: VideoScaling): Int = when (scaling) {
+    VideoScaling.FIT -> R.string.p4_pic_normal
+    VideoScaling.ZOOM -> R.string.p4_pic_zoom
+    VideoScaling.STRETCH -> R.string.p4_pic_stretch
+    VideoScaling.R4_3 -> R.string.video_scaling_4_3
+    VideoScaling.R16_9 -> R.string.video_scaling_16_9
+    VideoScaling.R2_35 -> R.string.video_scaling_2_35
+}
+
+/** Picture-format chips in the mockup's order. */
+private val PICTURE_FORMAT_ORDER = listOf(
+    VideoScaling.FIT, VideoScaling.ZOOM, VideoScaling.STRETCH, VideoScaling.R4_3, VideoScaling.R16_9, VideoScaling.R2_35,
+)
+
+/** Quick language chips for audio / subtitles; the stored value is added when it is not one of these. */
+private val QUICK_TRACK_LANGUAGES = listOf("en", "hi", "fr")
+
 // ---- Playlists ----
 
 private fun LazyListScope.playlists(state: SettingsUiState, viewModel: SettingsViewModel, onAddPlaylist: () -> Unit) {
@@ -198,6 +289,15 @@ private fun LazyListScope.playlists(state: SettingsUiState, viewModel: SettingsV
         item(key = "empty") { Column(Modifier.padding(MobileDimens.ScreenPadding)) { Muted(stringResource(R.string.settings_playlists_empty)) } }
     }
     items(playlistsInOrder(state), key = { "p-${it.id}" }) { PlaylistCard(it, it.id in state.playlists.busy, viewModel) }
+    item(key = "playlist-refresh-every") {
+        val hours = state.preferences.sync.refreshIntervalHours
+        ChipChoiceRow(
+            title = stringResource(R.string.p4_playlist_refresh_every),
+            options = presetsWith(SettingsTexts.REFRESH_PRESETS_HOURS, hours).map { it to stringResource(R.string.settings_app_hours, it) },
+            selected = hours,
+            onSelect = viewModel::setRefreshInterval,
+        )
+    }
 }
 
 private fun playlistsInOrder(state: SettingsUiState): List<PlaylistSummary> {
@@ -220,6 +320,7 @@ private fun PlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: Set
             }
             Muted(SettingsTexts.health(summary).resolve(), color)
             summary.warning?.let { Muted(it, UiTokens.Warning) }
+            SettingsTexts.freshness(summary).forEach { Muted(it.resolve()) }
             SettingsTexts.account(summary).forEach { Muted(it.resolve(), if (summary.accountExpired) UiTokens.Error else UiTokens.OnSurfaceMuted) }
             Muted(SettingsTexts.counts(summary).resolve())
             SettingsTexts.household(summary)?.let { Muted(it.resolve()) }
@@ -342,6 +443,18 @@ private fun EditSourceDialog(onSave: (SourceInput) -> Unit, onCancel: () -> Unit
 // ---- Guide ----
 
 private fun LazyListScope.guide(state: SettingsUiState, viewModel: SettingsViewModel) {
+    item(key = "guide-intro") {
+        Column(Modifier.padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceXs)) { Muted(stringResource(R.string.p4_guide_intro)) }
+    }
+    items(state.playlists.playlists, key = { "g-${it.id}" }) { summary ->
+        GuideRow(summary, state.guide[summary.id] ?: GuideUiState(summary.id), viewModel)
+    }
+    item(key = "apply-curated") {
+        OutlinedButton(
+            onClick = viewModel::applyCuratedGuideToAll,
+            modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding).heightIn(min = MobileDimens.MinTouchTarget),
+        ) { Text(stringResource(R.string.settings_guide_apply_curated)) }
+    }
     item(key = "offset") {
         val offset = state.preferences.playback.catchupOffsetHours
         StepperRow(
@@ -352,57 +465,54 @@ private fun LazyListScope.guide(state: SettingsUiState, viewModel: SettingsViewM
             onIncrease = { viewModel.setCatchupOffsetHours(offset + 1) },
         )
     }
-    item(key = "apply-curated") {
-        OutlinedButton(onClick = viewModel::applyCuratedGuideToAll) { Text(stringResource(R.string.settings_guide_apply_curated)) }
-    }
-    items(state.playlists.playlists, key = { "g-${it.id}" }) { summary ->
-        GuideRow(summary, state.guide[summary.id] ?: GuideUiState(summary.id), viewModel)
-    }
 }
 
+/** One playlist's guide, edited inline: URL field, Test, Save, Refresh guide (and "Use provider guide" when an override is set). */
 @Composable
 private fun GuideRow(summary: PlaylistSummary, guide: GuideUiState, viewModel: SettingsViewModel) {
-    var editing by rememberSaveable(summary.id) { mutableStateOf(false) }
+    LaunchedEffect(summary.id) { viewModel.openGuide(summary.id) }
+    // Re-seeded when the stored override loads or changes (save, "use curated on all").
+    var url by rememberSaveable(summary.id, guide.overrideLoaded, guide.overrideUrl) { mutableStateOf(guide.overrideUrl.orEmpty()) }
     val lines = SettingsTexts.guideStatus(guide.status).map { it.resolve() }
-    ListItem(
-        headlineContent = { Text(summary.name) },
-        supportingContent = { Text(lines.joinToString("\n")) },
-        trailingContent = {
-            Row {
+    val testText = when (val test = guide.test) {
+        OverrideTestState.Idle -> null
+        OverrideTestState.Running -> stringResource(R.string.settings_guide_testing)
+        is OverrideTestState.Done -> SettingsTexts.testResult(test.result).resolve()
+    }
+    val running = guide.test == OverrideTestState.Running
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceXs)) {
+        Column(modifier = Modifier.padding(UiTokens.SpaceM), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+            Text(summary.name, style = MaterialTheme.typography.titleMedium)
+            lines.forEach { Muted(it) }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text(stringResource(R.string.p4_guide_url_label)) },
+                singleLine = true,
+                enabled = guide.overrideLoaded,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            testText?.let { Muted(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { viewModel.testOverride(summary.id, url) },
+                    enabled = url.isNotBlank() && !running,
+                    modifier = Modifier.heightIn(min = MobileDimens.MinTouchTarget),
+                ) { Text(stringResource(R.string.settings_guide_test)) }
+                Button(
+                    onClick = { viewModel.saveOverride(summary.id, url) },
+                    enabled = guide.overrideLoaded && !guide.saving && !running,
+                    modifier = Modifier.heightIn(min = MobileDimens.MinTouchTarget),
+                ) { Text(stringResource(R.string.settings_save)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
                 TextButton(onClick = { viewModel.refreshGuide(summary.id) }) { Text(stringResource(R.string.settings_guide_refresh)) }
                 if (guide.status?.overrideSet == true) {
                     TextButton(onClick = { viewModel.clearOverride(summary.id) }) { Text(stringResource(R.string.settings_guide_clear)) }
                 }
             }
-        },
-        modifier = Modifier.clickable(role = Role.Button) {
-            viewModel.openGuide(summary.id)
-            editing = true
-        },
-    )
-    if (editing && guide.overrideLoaded) {
-        val testText = when (val test = guide.test) {
-            OverrideTestState.Idle -> null
-            OverrideTestState.Running -> stringResource(R.string.settings_guide_testing)
-            is OverrideTestState.Done -> SettingsTexts.testResult(test.result).resolve()
         }
-        TextEntryDialog(
-            title = stringResource(R.string.settings_guide_override_label),
-            label = stringResource(R.string.settings_guide_override_label),
-            initial = guide.overrideUrl.orEmpty(),
-            supporting = testText,
-            keyboardType = KeyboardType.Uri,
-            onSave = {
-                editing = false
-                viewModel.saveOverride(summary.id, it)
-            },
-            onCancel = { editing = false },
-            extra = { value ->
-                OutlinedButton(onClick = { viewModel.testOverride(summary.id, value) }, enabled = value.isNotBlank() && guide.test != OverrideTestState.Running) {
-                    Text(stringResource(R.string.settings_guide_test))
-                }
-            },
-        )
     }
 }
 
@@ -410,29 +520,40 @@ private fun GuideRow(summary: PlaylistSummary, guide: GuideUiState, viewModel: S
 
 private fun LazyListScope.playback(state: SettingsUiState, viewModel: SettingsViewModel) {
     val playback = state.preferences.playback
+    item(key = "pause-buffer") {
+        ChipChoiceRow(
+            title = stringResource(R.string.settings_pause_buffer),
+            supporting = stringResource(R.string.settings_pause_buffer_description),
+            options = PauseBufferSize.entries.map { it to stringResource(pauseBufferLabel(it)) },
+            selected = playback.pauseBuffer,
+            onSelect = viewModel::setPauseBuffer,
+        )
+    }
     item(key = "live-picture-format") {
-        ClickRow(
+        ChipChoiceRow(
             title = stringResource(R.string.settings_live_picture_format),
-            value = stringResource(app.playlistplayer.ui.common.VideoScalingLabels.label(playback.liveVideoScaling)),
             supporting = stringResource(R.string.settings_live_picture_format_description),
-            onClick = { viewModel.setLiveVideoScaling(playback.liveVideoScaling.next()) },
+            options = PICTURE_FORMAT_ORDER.map { it to stringResource(pictureChipLabel(it)) },
+            selected = playback.liveVideoScaling,
+            onSelect = viewModel::setLiveVideoScaling,
         )
     }
     item(key = "vod-picture-format") {
-        ClickRow(
+        ChipChoiceRow(
             title = stringResource(R.string.settings_vod_picture_format),
-            value = stringResource(app.playlistplayer.ui.common.VideoScalingLabels.label(playback.videoScaling)),
             supporting = stringResource(R.string.settings_vod_picture_format_description),
-            onClick = { viewModel.setVideoScaling(playback.videoScaling.next()) },
+            options = PICTURE_FORMAT_ORDER.map { it to stringResource(pictureChipLabel(it)) },
+            selected = playback.videoScaling,
+            onSelect = viewModel::setVideoScaling,
         )
     }
     item(key = "format") {
-        val next = if (playback.liveFormat == LiveFormatPreference.TS) LiveFormatPreference.HLS else LiveFormatPreference.TS
-        ClickRow(
+        ChipChoiceRow(
             title = stringResource(R.string.settings_playback_live_format),
-            value = stringResource(SettingsTexts.liveFormat(playback.liveFormat)),
             supporting = if (!state.hlsAllowed) stringResource(R.string.settings_playback_hls_unavailable) else null,
-            onClick = { viewModel.setLiveFormat(next) },
+            options = LiveFormatPreference.entries.map { it to stringResource(SettingsTexts.liveFormat(it)) },
+            selected = playback.liveFormat,
+            onSelect = viewModel::setLiveFormat,
         )
     }
     item(key = "mfr") {
@@ -478,11 +599,14 @@ private fun LazyListScope.playback(state: SettingsUiState, viewModel: SettingsVi
     item(key = "audio-language") {
         var picking by rememberSaveable { mutableStateOf(false) }
         val device = stringResource(R.string.settings_playback_audio_device)
-        ClickRow(
+        val codes = (QUICK_TRACK_LANGUAGES + listOfNotNull(playback.audioLanguage)).distinct()
+        ChipChoiceRow(
             title = stringResource(R.string.settings_playback_audio_language),
-            onClick = { picking = true },
             supporting = stringResource(R.string.settings_playback_audio_language_description),
-            value = playback.audioLanguage?.let(TrackLanguageCatalog::label) ?: device,
+            options = listOf<Pair<String?, String>>(null to device) + codes.map { it to TrackLanguageCatalog.label(it) },
+            selected = playback.audioLanguage,
+            onSelect = viewModel::setAudioLanguage,
+            extra = { MoreChip { picking = true } },
         )
         if (picking) {
             TrackLanguageDialog(
@@ -497,11 +621,14 @@ private fun LazyListScope.playback(state: SettingsUiState, viewModel: SettingsVi
     item(key = "subtitle-language") {
         var picking by rememberSaveable { mutableStateOf(false) }
         val off = stringResource(R.string.settings_playback_subtitles_off)
-        ClickRow(
+        val codes = (QUICK_TRACK_LANGUAGES.take(2) + listOfNotNull(playback.subtitleLanguage)).distinct()
+        ChipChoiceRow(
             title = stringResource(R.string.settings_playback_subtitles),
-            onClick = { picking = true },
             supporting = stringResource(R.string.settings_playback_subtitles_description),
-            value = playback.subtitleLanguage?.let(TrackLanguageCatalog::label) ?: off,
+            options = listOf<Pair<String?, String>>(null to off) + codes.map { it to TrackLanguageCatalog.label(it) },
+            selected = playback.subtitleLanguage,
+            onSelect = viewModel::setSubtitleLanguage,
+            extra = { MoreChip { picking = true } },
         )
         if (picking) {
             TrackLanguageDialog(
@@ -513,6 +640,12 @@ private fun LazyListScope.playback(state: SettingsUiState, viewModel: SettingsVi
             )
         }
     }
+}
+
+/** The trailing "More…" chip that opens the full language list. */
+@Composable
+private fun MoreChip(onClick: () -> Unit) {
+    FilterChip(selected = false, onClick = onClick, label = { Text(stringResource(R.string.p4_choice_more)) })
 }
 
 /** Audio / subtitle language picker: [noneLabel] (device language / Off) first, then the catalog. */
@@ -581,21 +714,55 @@ private fun LazyListScope.content(state: SettingsUiState, viewModel: SettingsVie
         }
     }
     item(key = "quality") {
-        val quality = state.preferences.content.quality
-        val next = QualityPreference.entries[(quality.ordinal + 1) % QualityPreference.entries.size]
-        ClickRow(stringResource(R.string.settings_content_quality), { viewModel.setQuality(next) }, value = stringResource(SettingsTexts.quality(quality)))
+        ChipChoiceRow(
+            title = stringResource(R.string.settings_content_quality),
+            options = QualityPreference.entries.map { it to stringResource(SettingsTexts.quality(it)) },
+            selected = state.preferences.content.quality,
+            onSelect = viewModel::setQuality,
+        )
     }
     item(key = "pin") { PinRow(state, viewModel) }
     if (state.suggestions.isNotEmpty()) {
         item(key = "suggestions") { Suggestions(state, viewModel) }
     }
-    items(state.playlists.playlists, key = { "vis-${it.id}" }) { summary ->
-        ClickRow(
-            title = stringResource(R.string.settings_content_group_visibility),
-            supporting = summary.name,
-            onClick = { viewModel.openGroupVisibility(summary.id) },
-            enabled = !state.parental.resetRequired,
-        )
+    groupVisibility(state, viewModel)
+}
+
+/**
+ * Group visibility, inline: per playlist a "Show groups" row that expands to one switch per group.
+ * Each switch goes through [SettingsViewModel.setGroupLocked], which asks for the PIN (the PIN
+ * prompt is shown by [Overlays]) when the session is locked.
+ */
+private fun LazyListScope.groupVisibility(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val open = state.groupVisibility
+    state.playlists.playlists.forEach { summary ->
+        val expanded = open?.playlistId == summary.id
+        item(key = "vis-${summary.id}") {
+            ClickRow(
+                title = stringResource(R.string.settings_content_group_visibility),
+                supporting = summary.name,
+                value = stringResource(if (expanded) R.string.p4_groups_hide else R.string.p4_groups_show),
+                onClick = { if (expanded) viewModel.closeGroupVisibility() else viewModel.openGroupVisibility(summary.id) },
+                enabled = !state.parental.resetRequired,
+            )
+        }
+        if (expanded && open != null) {
+            when {
+                open.loading -> item(key = "vis-${summary.id}-loading") { Column(Modifier.padding(horizontal = MobileDimens.ScreenPadding)) { Muted(stringResource(R.string.common_loading)) } }
+                open.rows.isEmpty() -> item(key = "vis-${summary.id}-empty") { Column(Modifier.padding(horizontal = MobileDimens.ScreenPadding)) { Muted(stringResource(R.string.settings_groups_empty)) } }
+                else -> {
+                    item(key = "vis-${summary.id}-hint") { Column(Modifier.padding(horizontal = MobileDimens.ScreenPadding)) { Muted(stringResource(R.string.p4_groups_hint)) } }
+                    items(open.rows, key = { "vis-${summary.id}-${it.group.key}" }) { row ->
+                        ListItem(
+                            headlineContent = { Text(row.group.name) },
+                            supportingContent = { Text(stringResource(SettingsTexts.groupKind(row.group.kind))) },
+                            trailingContent = { Switch(checked = row.locked, onCheckedChange = null) },
+                            modifier = Modifier.clickable(role = Role.Switch) { viewModel.setGroupLocked(row.group, !row.locked) },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -740,42 +907,24 @@ private fun AddLanguageDialog(existing: List<String>, onAdd: (String) -> Unit, o
 
 private fun LazyListScope.app(state: SettingsUiState, viewModel: SettingsViewModel) {
     val sync = state.preferences.sync
-    item(key = "theme") {
-        val theme = state.preferences.theme
-        ClickRow(
-            title = stringResource(R.string.settings_app_theme),
-            value = stringResource(SettingsTexts.theme(theme)),
-            supporting = stringResource(R.string.settings_app_theme_description),
-            onClick = {
-                viewModel.setTheme(theme.next())
-            },
-        )
-    }
-    item(key = "refresh") {
-        StepperRow(
-            title = stringResource(R.string.settings_app_refresh_interval),
-            value = stringResource(R.string.settings_app_hours, sync.refreshIntervalHours),
-            onDecrease = { viewModel.setRefreshInterval(SettingsTexts.step(SettingsTexts.REFRESH_PRESETS_HOURS, sync.refreshIntervalHours, -1)) },
-            onIncrease = { viewModel.setRefreshInterval(SettingsTexts.step(SettingsTexts.REFRESH_PRESETS_HOURS, sync.refreshIntervalHours, +1)) },
-        )
-    }
-    item(key = "watch-sync") { WatchSyncCard(state.watchSync, viewModel) }
+    item(key = "theme") { ThemeCards(state.preferences.theme, viewModel::setTheme) }
     item(key = "guide-refresh") {
-        StepperRow(
+        ChipChoiceRow(
             title = stringResource(R.string.settings_app_guide_refresh_interval),
-            value = stringResource(R.string.settings_app_hours, sync.guideRefreshHours),
-            onDecrease = { viewModel.setGuideRefreshInterval(SettingsTexts.step(SettingsTexts.GUIDE_REFRESH_PRESETS_HOURS, sync.guideRefreshHours, -1)) },
-            onIncrease = { viewModel.setGuideRefreshInterval(SettingsTexts.step(SettingsTexts.GUIDE_REFRESH_PRESETS_HOURS, sync.guideRefreshHours, +1)) },
+            options = presetsWith(SettingsTexts.GUIDE_REFRESH_PRESETS_HOURS, sync.guideRefreshHours).map { it to stringResource(R.string.settings_app_hours, it) },
+            selected = sync.guideRefreshHours,
+            onSelect = viewModel::setGuideRefreshInterval,
         )
     }
     item(key = "stale") {
-        StepperRow(
+        ChipChoiceRow(
             title = stringResource(R.string.settings_app_stale_warning),
-            value = stringResource(R.string.settings_app_days, sync.staleWarningDays),
-            onDecrease = { viewModel.setStaleWarningDays(SettingsTexts.step(SettingsTexts.STALE_PRESETS_DAYS, sync.staleWarningDays, -1)) },
-            onIncrease = { viewModel.setStaleWarningDays(SettingsTexts.step(SettingsTexts.STALE_PRESETS_DAYS, sync.staleWarningDays, +1)) },
+            options = presetsWith(SettingsTexts.STALE_PRESETS_DAYS, sync.staleWarningDays).map { it to stringResource(R.string.settings_app_days, it) },
+            selected = sync.staleWarningDays,
+            onSelect = viewModel::setStaleWarningDays,
         )
     }
+    item(key = "watch-sync") { WatchSyncCard(state.watchSync, viewModel) }
     item(key = "reset") {
         ClickRow(
             title = stringResource(R.string.settings_app_reset),
@@ -783,6 +932,52 @@ private fun LazyListScope.app(state: SettingsUiState, viewModel: SettingsViewMod
             onClick = viewModel::requestResetApp,
             enabled = !state.resetting,
         )
+    }
+    item(key = "version") {
+        Text(
+            text = stringResource(R.string.p4_app_version, BuildConfig.VERSION_NAME),
+            style = MaterialTheme.typography.bodySmall,
+            color = UiTokens.OnSurfaceMuted,
+            modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceM),
+        )
+    }
+}
+
+/** Theme picker: one swatch card per theme (surface, accent and text colours of that palette). */
+@Composable
+private fun ThemeCards(selected: AppTheme, onSelect: (AppTheme) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = MobileDimens.ScreenPadding, vertical = UiTokens.SpaceS),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+    ) {
+        Text(stringResource(R.string.settings_app_theme), style = MaterialTheme.typography.bodyLarge)
+        Row(modifier = Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+            AppTheme.entries.forEach { theme ->
+                val palette = paletteFor(theme)
+                val shape = RoundedCornerShape(16.dp)
+                val on = theme == selected
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(palette.background, shape)
+                        .border(2.dp, if (on) palette.accent else Color.Transparent, shape)
+                        .clickable(role = Role.RadioButton) { onSelect(theme) }
+                        .padding(UiTokens.SpaceS + UiTokens.SpaceXs),
+                    verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
+                        listOf(palette.surface, palette.accent, palette.onBackground).forEach { swatch ->
+                            Box(Modifier.size(22.dp).background(swatch, RoundedCornerShape(6.dp)))
+                        }
+                    }
+                    Text(
+                        text = stringResource(SettingsTexts.theme(theme)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.onBackground,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -807,10 +1002,6 @@ private fun Overlays(state: SettingsUiState, viewModel: SettingsViewModel) {
         )
         null -> Unit
     }
-    state.groupVisibility?.let { visibility ->
-        val name = state.playlists.playlists.firstOrNull { it.id == visibility.playlistId }?.name.orEmpty()
-        GroupVisibilityDialog(name, visibility, viewModel)
-    }
     state.pinPrompt?.let { MobilePinPromptDialog(it, viewModel::submitPin, viewModel::cancelPin) }
 }
 
@@ -822,31 +1013,6 @@ private fun ConfirmDialog(title: String, message: String, confirmLabel: String, 
         text = { Text(message) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel, color = UiTokens.Error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
-    )
-}
-
-@Composable
-private fun GroupVisibilityDialog(playlistName: String, state: GroupVisibilityState, viewModel: SettingsViewModel) {
-    AlertDialog(
-        onDismissRequest = viewModel::closeGroupVisibility,
-        title = { Text(stringResource(R.string.settings_content_group_visibility) + " · " + playlistName) },
-        text = {
-            when {
-                state.loading -> Muted(stringResource(R.string.common_loading))
-                state.rows.isEmpty() -> Muted(stringResource(R.string.settings_groups_empty))
-                else -> LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                    items(state.rows, key = { it.group.key }) { row ->
-                        ListItem(
-                            headlineContent = { Text(row.group.name) },
-                            supportingContent = { Text(stringResource(SettingsTexts.groupKind(row.group.kind))) },
-                            trailingContent = { Switch(checked = row.locked, onCheckedChange = null) },
-                            modifier = Modifier.clickable(role = Role.Switch) { viewModel.setGroupLocked(row.group, !row.locked) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = viewModel::closeGroupVisibility) { Text(stringResource(R.string.settings_groups_close)) } },
     )
 }
 

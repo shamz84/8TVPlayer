@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- T1: Live TV key hints (mockup footer). Key name, then what it does. -->
+    <string name="t1_hint_ok_key">OK</string>
+    <string name="t1_hint_ok">Watch</string>
+    <string name="t1_hint_back_key">Back</string>
+    <string name="t1_hint_back">Groups</string>
+    <string name="t1_hint_info_key">Info</string>
+    <string name="t1_hint_info">Details</string>
+    <string name="t1_hint_day_key">⏪ ⏩</string>
+    <string name="t1_hint_day">Day</string>
+    <string name="t1_hint_now_key">⏯</string>
+    <string name="t1_hint_now">Now</string>
+    <string name="t1_hint_exit_key">Hold Back</string>
+    <string name="t1_hint_exit">Exit</string>
+
+    <!-- T1: recent channels strip in the banner. -->
+    <string name="t1_recent_label">Recent</string>
+    <string name="t1_recent_tile_description">Recent: %1$s</string>
+
+    <!-- T1: day navigation limits. -->
+    <string name="t1_guide_history_limit">Guide history goes back %1$d days</string>
+    <string name="t1_guide_history_none">This guide has no history</string>
+    <string name="t1_guide_ahead_limit">Guide runs %1$d days ahead</string>
+
+    <!-- T1: groups panel. -->
+    <string name="t1_group_channels">%1$d channels</string>
+    <string name="t1_group_channel_one">1 channel</string>
+
+    <!-- T1: preview overlay caption. -->
+    <string name="t1_channel_short">Ch %1$d</string>
+    <string name="t1_preview_caption">Ch %1$d · %2$s</string>
+
+    <!-- T1: details dialog. -->
+    <string name="t1_status_ended">Ended</string>
+    <string name="t1_details_next">Next: %1$s · %2$s</string>
+    <string name="t1_details_last">Last programme in the guide</string>
+    <string name="t1_details_close_hint">Press Back or Info to close</string>
+
+    <!-- T1: catch-up prompt. -->
+    <string name="t1_catchup_body">Started at %1$s. Watch it from the beginning, or join live?</string>
+    <string name="t1_catchup_body_unknown">Watch it from the beginning, or join live?</string>
+    <string name="t1_catchup_start">Start from the beginning</string>
+</resources>

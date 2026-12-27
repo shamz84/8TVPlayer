@@ -54,6 +54,7 @@ object MobileLiveTags {
     const val GROUPS = "mobile.live.groups"
     const val CHANNELS = "mobile.live.channels"
     fun section(playlistId: Long) = "mobile.live.section.$playlistId"
+    fun groupCount(playlistId: Long, ordinal: Int) = "mobile.live.groupCount.$playlistId.$ordinal"
 }
 
 /**
@@ -171,7 +172,15 @@ private fun SectionHeader(section: PlaylistSection, collapsed: Boolean, onToggle
 internal fun GroupRow(group: GroupItem, selected: Boolean, onOpen: () -> Unit) {
     val description = stringResource(R.string.live_group_item_description, group.name, group.channelCount)
     ListItem(
-        headlineContent = { Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        trailingContent = {
+            Text(
+                text = group.channelCount.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = UiTokens.OnSurfaceMuted,
+                modifier = Modifier.testTag(MobileLiveTags.groupCount(group.playlistId, group.ordinal)),
+            )
+        },
         colors = ListItemDefaults.colors(containerColor = if (selected) UiTokens.SurfaceFocused else UiTokens.Background),
         modifier = Modifier
             .clickable(role = Role.Button, onClick = onOpen)

@@ -140,6 +140,57 @@ class TitleDetailViewModel(
         }
     }
 
+    /** Marks the movie watched, or unwatched (clears its saved progress), by hand. */
+    fun toggleWatched() {
+        val t = title ?: return
+        viewModelScope.launch {
+            val key = ProgressKey(t.key)
+            try {
+                if (progress.isWatched(key)) {
+                    progress.clear(key)
+                } else {
+                    val durationMs = (mutableState.value.durationSecs ?: 0L) * 1000L
+                    progress.markWatched(key, playlistId, VodKind.MOVIE, t.title.title, selectedId ?: itemId, durationMs)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            mutableState.update { it.copy(resumePositionMs = progress.resumePosition(key), watched = progress.isWatched(key)) }
+        }
+    }
+
+    /** Forgets the saved position (started by mistake): the movie starts from the beginning. */
+    fun resetProgress() {
+        val t = title ?: return
+        viewModelScope.launch {
+            try {
+                progress.clear(ProgressKey(t.key))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            refreshProgress()
+        }
+    }
+
+    /** Takes the movie out of Continue watching (its unfinished progress); a watched mark stays. */
+    fun removeFromContinue() {
+        val t = title ?: return
+        viewModelScope.launch {
+            try {
+                progress.resetUnfinished(t.key)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            refreshProgress()
+        }
+    }
+
     fun retryDetails() {
         viewModelScope.launch { loadDetails(forceRefresh = true) }
     }

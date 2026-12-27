@@ -116,6 +116,12 @@ class PlaybackStateMachine(
         play(sessionSources, lastPositionMs)
     }
 
+    /** Restarts the selected version at the live edge with a fresh budget ("Go live" after a pause). */
+    fun restartCurrent() {
+        val selected = current ?: return
+        play(listOf(selected) + sessionSources.filter { it != selected })
+    }
+
     /** Stops playback and closes the stream. */
     fun stop() {
         cancelPending()

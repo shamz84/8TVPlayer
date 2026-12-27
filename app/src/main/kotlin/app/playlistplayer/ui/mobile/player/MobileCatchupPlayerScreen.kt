@@ -3,6 +3,7 @@ package app.playlistplayer.ui.mobile.player
 import app.playlistplayer.ui.common.ScreenWakePolicy
 import app.playlistplayer.ui.common.KeepScreenOn
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,12 +39,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.playlistplayer.R
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import app.playlistplayer.core.player.ConfiguredPlayer
+import app.playlistplayer.feature.vod.TrackSelectionModel
+import app.playlistplayer.ui.common.Media3Tracks
 import app.playlistplayer.feature.live.CatchupError
 import app.playlistplayer.feature.live.CatchupPlayerUiState
 import app.playlistplayer.feature.live.CatchupPlayerViewModel
 import app.playlistplayer.feature.vod.SeekDirection
 import app.playlistplayer.ui.common.UiTokens
+import app.playlistplayer.ui.common.programmeBlurb
 import app.playlistplayer.ui.mobile.MobileLoading
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -54,6 +60,7 @@ import app.playlistplayer.ui.common.rememberTimeFormatter
 object MobileCatchupPlayerTags {
     const val ROOT = "mobile.catchupPlayer"
     const val CONTROLS = "mobile.catchupPlayer.controls"
+    const val BLURB = "mobile.catchupPlayer.blurb"
 }
 
 /**
@@ -80,6 +87,12 @@ fun MobileCatchupPlayerScreen(
     /** Drag / slider target while held; committed on release. */
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    var tracks by remember { mutableStateOf(TrackSelectionModel()) }
+    val exo = player.exoPlayer
+    val activity = LocalActivity.current
+    val pipAvailable = remember(activity) { canEnterPictureInPicture(activity) }
+    val panelOpen by rememberUpdatedState(panel != null)
 
     // Starts after the previous player screen's dispose (which stops the shared driver).
     LaunchedEffect(viewModel) { viewModel.start() }
@@ -96,7 +109,44 @@ fun MobileCatchupPlayerScreen(
         }
     }
     DisposableEffect(viewModel) { onDispose { viewModel.stop() } }
-    BackHandler { exit() }
+    DisposableEffect(exo) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(t: Tracks) {
+                tracks = tracks.withTracks(Media3Tracks.options(t))
+            }
+        }
+        exo.addListener(listener)
+        onDispose { exo.removeListener(listener) }
+    }
+    BackHandler {
+        if (panel != null) {
+            panel = null
+            viewModel.showControls()
+        } else {
+            exit()
+        }
+    }
+
+    val pictureDescription = stringResource(R.string.p2_picture)
+    val tracksDescription = stringResource(R.string.p2_audio_subtitles)
+    val pipDescription = stringResource(R.string.p2_pip)
+    fun togglePanel(target: PlayerPanel) {
+        panel = if (panel == target) null else target
+        viewModel.showControls()
+    }
+    val tools = buildList {
+        add(PlayerTool("\u26F6", pictureDescription, panel == PlayerPanel.PICTURE) { togglePanel(PlayerPanel.PICTURE) })
+        if (tracks.hasChoices) add(PlayerTool("\uD83D\uDCAC", tracksDescription, panel == PlayerPanel.TRACKS) { togglePanel(PlayerPanel.TRACKS) })
+        if (pipAvailable) {
+            add(
+                PlayerTool("\u25A3", pipDescription, false) {
+                    panel = null
+                    viewModel.toggleControls()
+                    enterPictureInPicture(activity)
+                },
+            )
+        }
+    }
 
     val started = !state.loading && state.error == null
     val blocking = state.error != null || state.status.error != null
@@ -104,7 +154,12 @@ fun MobileCatchupPlayerScreen(
 
     fun onGesture(command: GestureCommand) {
         when (command) {
-            GestureCommand.ToggleControls -> viewModel.toggleControls()
+            GestureCommand.ToggleControls -> if (panelOpen) {
+                panel = null
+                viewModel.showControls()
+            } else {
+                viewModel.toggleControls()
+            }
             GestureCommand.PlayPause -> viewModel.playPause()
             is GestureCommand.Seek -> {
                 viewModel.onSeekKey(command.direction, repeatCount = 0)
@@ -169,12 +224,13 @@ fun MobileCatchupPlayerScreen(
 
         if (state.loading) MobileLoading()
 
-        val showControls = state.controlsVisible || state.seek != null || state.isPaused || state.ended || scrubMs != null
+        val showControls = state.controlsVisible || state.seek != null || state.isPaused || state.ended || scrubMs != null || panel != null
         if (showControls && !blocking) {
             CatchupControls(
                 state = state,
                 started = started,
                 scrubMs = scrubMs,
+                tools = tools,
                 onClose = { exit() },
                 onPlayPause = { onGesture(GestureCommand.PlayPause) },
                 onSeekBack = { onGesture(GestureCommand.Seek(SeekDirection.BACK)) },
@@ -191,8 +247,29 @@ fun MobileCatchupPlayerScreen(
             )
         } else if (blocking) {
             // Keep a way out while a panel covers the controls.
-            Row(modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp)) {
-                PlayerIconButton("←", stringResource(R.string.mobile_close_player), { exit() })
+            Row(modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp)) {
+                PlayerIconButton("\u2715", stringResource(R.string.mobile_close_player), { exit() })
+            }
+        }
+
+        panel?.let { open ->
+            val panelModifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 56.dp, end = 8.dp, bottom = 8.dp)
+            when (open) {
+                PlayerPanel.PICTURE -> PicturePanel(panelModifier)
+                PlayerPanel.TRACKS -> TracksPanel(
+                    audio = tracks.audio,
+                    subtitles = tracks.subtitles,
+                    onAudio = { id ->
+                        tracks = tracks.selectAudio(id)
+                        Media3Tracks.apply(exo, tracks.selectedAudioId, tracks.selectedSubtitleId)
+                    },
+                    onSubtitle = { id ->
+                        tracks = tracks.selectSubtitle(id)
+                        Media3Tracks.apply(exo, tracks.selectedAudioId, tracks.selectedSubtitleId)
+                    },
+                    modifier = panelModifier,
+                )
+                else -> Unit
             }
         }
 
@@ -211,7 +288,7 @@ fun MobileCatchupPlayerScreen(
             )
         }
         if (state.error == null) {
-            state.status.error?.let { PlaybackErrorPanelView(it, onRetry = viewModel::retry, modifier = Modifier.align(Alignment.Center)) }
+            state.status.error?.let { PlaybackErrorPanelView(it, onRetry = viewModel::retry, onClose = { exit() }, modifier = Modifier.align(Alignment.Center)) }
         }
     }
 }
@@ -221,6 +298,7 @@ private fun CatchupControls(
     state: CatchupPlayerUiState,
     started: Boolean,
     scrubMs: Long?,
+    tools: List<PlayerTool>,
     onClose: () -> Unit,
     onPlayPause: () -> Unit,
     onSeekBack: () -> Unit,
@@ -237,8 +315,7 @@ private fun CatchupControls(
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Scrim).safeDrawingPadding().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerIconButton("←", stringResource(R.string.mobile_close_player), onClose)
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = stringResource(if (state.isRestart) R.string.catchup_restart_badge else R.string.catchup_badge),
@@ -262,7 +339,20 @@ private fun CatchupControls(
                 if (details.isNotEmpty()) {
                     Text(details, color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                programmeBlurb(state.description, state.title)?.let { blurb ->
+                    Text(
+                        blurb,
+                        color = Color(0xFFE0E0E0),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(MobileCatchupPlayerTags.BLURB),
+                    )
+                }
             }
+            PlayerClockChip()
+            PlayerToolRow(tools)
+            PlayerIconButton("\u2715", stringResource(R.string.mobile_close_player), onClose)
         }
         // Centre: step back, play / pause, step forward.
         if (started) {

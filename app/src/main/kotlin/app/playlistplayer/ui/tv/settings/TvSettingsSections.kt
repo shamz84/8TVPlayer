@@ -47,10 +47,12 @@ import app.playlistplayer.feature.settings.QualityPreference
 import app.playlistplayer.feature.settings.SettingsTexts
 import app.playlistplayer.feature.settings.SettingsUiState
 import app.playlistplayer.feature.settings.SettingsViewModel
+import app.playlistplayer.feature.settings.orderedPlaylistIds
 import app.playlistplayer.feature.vod.TrackLanguageCatalog
 import app.playlistplayer.ui.common.UiTokens
 import app.playlistplayer.ui.tv.components.TvButton
 import app.playlistplayer.ui.tv.components.TvTextField
+import app.playlistplayer.ui.tv.theme.TvDensity
 import app.playlistplayer.ui.tv.theme.TvDimens
 
 // ---------------------------------------------------------------- Playlists
@@ -65,19 +67,28 @@ internal fun LazyListScope.playlistsSection(state: SettingsUiState, viewModel: S
     if (state.playlists.isEmpty) {
         item(key = "playlists-empty") { TvMutedText(stringResource(R.string.settings_playlists_empty)) }
     }
-    items(state.playlists.playlists, key = { "playlist-${it.id}" }) { summary ->
-        TvPlaylistCard(summary, busy = summary.id in state.playlists.busy, viewModel = viewModel)
+    // Listed in the user's Live TV order, so Move up / Move down act on what is shown.
+    val byId = state.playlists.playlists.associateBy { it.id }
+    val ordered = orderedPlaylistIds(byId.keys.toList(), state.preferences.playlistOrder).mapNotNull(byId::get)
+    itemsIndexed(ordered, key = { _, p -> "playlist-${p.id}" }) { index, summary ->
+        TvPlaylistCard(
+            summary,
+            busy = summary.id in state.playlists.busy,
+            viewModel = viewModel,
+            canMoveUp = index > 0,
+            canMoveDown = index < ordered.lastIndex,
+        )
     }
 }
 
 @Composable
-private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: SettingsViewModel) {
+private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: SettingsViewModel, canMoveUp: Boolean, canMoveDown: Boolean) {
     var renaming by rememberSaveable(summary.id) { mutableStateOf(false) }
     var editingSource by rememberSaveable(summary.id) { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(UiTokens.Surface, TvDimens.Shape)
+            .background(UiTokens.Surface, TvDensity.CardShape)
             .padding(UiTokens.SpaceM),
         verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
     ) {
@@ -90,6 +101,7 @@ private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: S
         }
         TvMutedText(SettingsTexts.health(summary).resolve(), color = healthColor)
         summary.warning?.let { TvMutedText(it, color = UiTokens.Warning) }
+        SettingsTexts.freshness(summary).forEach { TvMutedText(it.resolve()) }
         SettingsTexts.account(summary).forEach { TvMutedText(it.resolve(), color = if (summary.accountExpired) UiTokens.Error else UiTokens.OnSurfaceMuted) }
         TvMutedText(SettingsTexts.counts(summary).resolve())
         SettingsTexts.household(summary)?.let { TvMutedText(it.resolve()) }
@@ -106,6 +118,12 @@ private fun TvPlaylistCard(summary: PlaylistSummary, busy: Boolean, viewModel: S
             TvButton(text = stringResource(R.string.settings_playlist_rename), onClick = { renaming = true }, enabled = !busy)
             TvButton(text = stringResource(R.string.settings_playlist_edit_source), onClick = { editingSource = true }, enabled = !busy)
             TvButton(text = stringResource(R.string.settings_playlist_remove), onClick = { viewModel.requestRemovePlaylist(summary.id) }, enabled = !busy)
+        }
+        if (canMoveUp || canMoveDown) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+                TvButton(text = stringResource(R.string.settings_playlist_move_up), onClick = { viewModel.movePlaylist(summary.id, -1) }, enabled = !busy && canMoveUp)
+                TvButton(text = stringResource(R.string.settings_playlist_move_down), onClick = { viewModel.movePlaylist(summary.id, +1) }, enabled = !busy && canMoveDown)
+            }
         }
         if (summary.household != null) {
             TvButton(text = stringResource(R.string.settings_household_sync_now), onClick = { viewModel.syncHousehold(summary.id) })
@@ -224,7 +242,7 @@ internal fun LazyListScope.guideSection(state: SettingsUiState, viewModel: Setti
 private fun TvGuideCard(summary: PlaylistSummary, guide: GuideUiState, viewModel: SettingsViewModel) {
     var editing by rememberSaveable(summary.id) { mutableStateOf(false) }
     Column(
-        modifier = Modifier.fillMaxWidth().background(UiTokens.Surface, TvDimens.Shape).padding(UiTokens.SpaceM),
+        modifier = Modifier.fillMaxWidth().background(UiTokens.Surface, TvDensity.CardShape).padding(UiTokens.SpaceM),
         verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
     ) {
         TvSectionHeader(summary.name)
@@ -276,11 +294,28 @@ private fun TvOverrideDialog(guide: GuideUiState, onTest: (String) -> Unit, onSa
 
 internal fun LazyListScope.playbackSection(state: SettingsUiState, viewModel: SettingsViewModel) {
     val playback = state.preferences.playback
+    item(key = "pause-buffer") {
+        TvSettingRow(
+            title = stringResource(R.string.settings_pause_buffer),
+            value = stringResource(
+                when (playback.pauseBuffer) {
+                    app.playlistplayer.feature.settings.PauseBufferSize.OFF -> R.string.settings_pause_buffer_off
+                    app.playlistplayer.feature.settings.PauseBufferSize.SMALL -> R.string.settings_pause_buffer_small
+                    app.playlistplayer.feature.settings.PauseBufferSize.MEDIUM -> R.string.settings_pause_buffer_medium
+                    app.playlistplayer.feature.settings.PauseBufferSize.LARGE -> R.string.settings_pause_buffer_large
+                },
+            ),
+            supporting = stringResource(R.string.settings_pause_buffer_description),
+            chevrons = true,
+            onClick = { viewModel.setPauseBuffer(playback.pauseBuffer.next()) },
+        )
+    }
     item(key = "live-picture-format") {
         TvSettingRow(
             title = stringResource(R.string.settings_live_picture_format),
             value = stringResource(app.playlistplayer.ui.common.VideoScalingLabels.label(playback.liveVideoScaling)),
             supporting = stringResource(R.string.settings_live_picture_format_description),
+            chevrons = true,
             onClick = { viewModel.setLiveVideoScaling(playback.liveVideoScaling.next()) },
         )
     }
@@ -289,6 +324,7 @@ internal fun LazyListScope.playbackSection(state: SettingsUiState, viewModel: Se
             title = stringResource(R.string.settings_vod_picture_format),
             value = stringResource(app.playlistplayer.ui.common.VideoScalingLabels.label(playback.videoScaling)),
             supporting = stringResource(R.string.settings_vod_picture_format_description),
+            chevrons = true,
             onClick = { viewModel.setVideoScaling(playback.videoScaling.next()) },
         )
     }
@@ -298,6 +334,7 @@ internal fun LazyListScope.playbackSection(state: SettingsUiState, viewModel: Se
             title = stringResource(R.string.settings_playback_live_format),
             value = stringResource(SettingsTexts.liveFormat(playback.liveFormat)),
             supporting = if (!state.hlsAllowed) stringResource(R.string.settings_playback_hls_unavailable) else null,
+            chevrons = true,
             onClick = { viewModel.setLiveFormat(next) },
         )
     }
@@ -458,6 +495,7 @@ internal fun LazyListScope.contentSection(state: SettingsUiState, viewModel: Set
         TvSettingRow(
             title = stringResource(R.string.settings_content_quality),
             value = stringResource(SettingsTexts.quality(quality)),
+            chevrons = true,
             onClick = { viewModel.setQuality(next) },
         )
     }
@@ -522,7 +560,7 @@ private fun TvPinSection(state: SettingsUiState, viewModel: SettingsViewModel) {
 private fun TvSuggestions(state: SettingsUiState, viewModel: SettingsViewModel) {
     val names = state.playlists.playlists.associate { it.id to it.name }
     Column(
-        modifier = Modifier.fillMaxWidth().background(UiTokens.SurfaceVariant, TvDimens.Shape).padding(UiTokens.SpaceM),
+        modifier = Modifier.fillMaxWidth().background(UiTokens.SurfaceVariant, TvDensity.CardShape).padding(UiTokens.SpaceM),
         verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
     ) {
         TvSectionHeader(stringResource(R.string.settings_suggestions_title))
@@ -531,6 +569,7 @@ private fun TvSuggestions(state: SettingsUiState, viewModel: SettingsViewModel) 
             TvSettingRow(
                 title = stringResource(R.string.settings_suggestion_item, names[suggestion.group.playlistId].orEmpty(), suggestion.displayName),
                 value = stringResource(R.string.settings_suggestion_lock),
+                accentValue = true,
                 onClick = { viewModel.confirmSuggestions(setOf(suggestion.group)) },
             )
         }
@@ -615,6 +654,7 @@ internal fun LazyListScope.appSection(state: SettingsUiState, viewModel: Setting
             title = stringResource(R.string.settings_app_theme),
             value = stringResource(SettingsTexts.theme(theme)),
             supporting = stringResource(R.string.settings_app_theme_description),
+            chevrons = true,
             onClick = {
                 viewModel.setTheme(theme.next())
             },
@@ -658,7 +698,7 @@ internal fun LazyListScope.appSection(state: SettingsUiState, viewModel: Setting
 @Composable
 private fun TvWatchSyncCard(watch: WatchSyncUiState, viewModel: SettingsViewModel) {
     Column(
-        modifier = Modifier.fillMaxWidth().background(UiTokens.Surface, TvDimens.Shape).padding(UiTokens.SpaceM),
+        modifier = Modifier.fillMaxWidth().background(UiTokens.Surface, TvDensity.CardShape).padding(UiTokens.SpaceM),
         verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs),
     ) {
         TvSectionHeader(stringResource(R.string.settings_watch_sync_title))

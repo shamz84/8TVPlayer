@@ -102,6 +102,18 @@ class PlaylistSyncerDriveTest {
     }
 
     @Test
+    fun forcedSyncDownloadsEvenWhenMd5IsUnchanged() = runBlocking<Unit> {
+        server.enqueue(metadata("md5-1"))
+        server.enqueue(body(TestPlaylists.fixture()))
+
+        val outcome = syncer.sync(playlistId, force = true)
+
+        assertThat(outcome).isInstanceOf(SyncOutcome.Updated::class.java)
+        assertThat(server.requestCount).isEqualTo(4) // 2 from setUp + metadata + media
+        assertThat(h.store.channels(playlistId)).hasSize(10)
+    }
+
+    @Test
     fun notFoundLeavesPreviousIntact() = runBlocking<Unit> {
         server.enqueue(apiError(404, "global", "notFound"))
         val outcome = syncer.sync(playlistId) as SyncOutcome.Failed

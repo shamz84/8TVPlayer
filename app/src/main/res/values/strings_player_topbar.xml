@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_top_channels">Channels</string>
+    <string name="player_top_versions">Other versions</string>
+    <string name="player_top_picture">Picture</string>
+    <string name="player_top_audio_subtitles">Audio and subtitles</string>
+    <string name="player_top_now">Now: %1$s</string>
+</resources>

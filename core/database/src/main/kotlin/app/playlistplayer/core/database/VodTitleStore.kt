@@ -92,6 +92,33 @@ class VodTitleStore(private val db: AppDatabase) {
     suspend fun count(playlistId: Long, kind: String, hidden: Collection<String>): Int =
         dao.count(playlistId, kind, hidden.isNotEmpty(), hidden.toList())
 
+    /**
+     * One page of the section's titles whose normalised title contains every word of
+     * [normalizedQuery] in order (e.g. "break bad" finds "breaking bad"), in [order]. A blank query matches nothing.
+     */
+    suspend fun search(
+        playlistId: Long,
+        kind: String,
+        normalizedQuery: String,
+        order: TitleOrder,
+        hidden: Collection<String>,
+        offset: Int,
+        limit: Int,
+    ): List<VodTitleEntity> {
+        val pattern = likePattern(normalizedQuery) ?: return emptyList()
+        val code = when (order) {
+            TitleOrder.ADDED -> 0
+            TitleOrder.NAME -> 1
+            TitleOrder.YEAR -> 2
+        }
+        return dao.searchPage(playlistId, kind, pattern, hidden.isNotEmpty(), hidden.toList(), code, limit, offset)
+    }
+
+    suspend fun searchCount(playlistId: Long, kind: String, normalizedQuery: String, hidden: Collection<String>): Int {
+        val pattern = likePattern(normalizedQuery) ?: return 0
+        return dao.searchCount(playlistId, kind, pattern, hidden.isNotEmpty(), hidden.toList())
+    }
+
     /** The title holding catalog item [itemId] (a card's anchor), whatever its visibility. */
     suspend fun titleForItem(playlistId: Long, kind: String, itemId: String): VodTitleEntity? = dao.titleForItem(playlistId, kind, itemId)
 
@@ -142,7 +169,17 @@ class VodTitleStore(private val db: AppDatabase) {
         dao.deleteItemGeneration(playlistId, generation)
     }
 
-    private companion object {
-        const val MAX_IN_ARGS: Int = 500
+    companion object {
+        private const val MAX_IN_ARGS: Int = 500
+
+        /**
+         * `%word%word%` for a normalised query (letters, digits and spaces), or null when it has no
+         * words. Any stray `%`/`_` is dropped so the query can never act as a wildcard.
+         */
+        fun likePattern(normalizedQuery: String): String? {
+            val words = normalizedQuery.split(' ').map { w -> w.filter { it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+            if (words.isEmpty()) return null
+            return words.joinToString(separator = "%", prefix = "%", postfix = "%")
+        }
     }
 }

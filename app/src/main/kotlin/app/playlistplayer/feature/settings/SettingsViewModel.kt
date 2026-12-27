@@ -370,6 +370,8 @@ class SettingsViewModel(
 
     fun setTunneling(enabled: Boolean) = launchPrefs { preferences.setTunneling(enabled) }
 
+    fun setPauseBuffer(size: PauseBufferSize) = launchPrefs { preferences.setPauseBuffer(size) }
+
     fun setShowClock(enabled: Boolean) = launchPrefs { preferences.setShowClock(enabled) }
 
     fun setShowVideoInfo(enabled: Boolean) = launchPrefs { preferences.setShowVideoInfo(enabled) }

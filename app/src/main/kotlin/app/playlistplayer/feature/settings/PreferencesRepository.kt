@@ -2,6 +2,7 @@ package app.playlistplayer.feature.settings
 
 import app.playlistplayer.core.player.catchup.CatchupUrlStyle
 import app.playlistplayer.core.player.url.LiveFormatPreference
+import app.playlistplayer.feature.search.RecentSearchList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,6 +154,8 @@ class PreferencesRepository(private val storage: PreferencesStorage) {
 
     suspend fun setTunneling(enabled: Boolean) = update { it.copy(playback = it.playback.copy(tunneling = enabled)) }
 
+    suspend fun setPauseBuffer(size: PauseBufferSize) = update { it.copy(playback = it.playback.copy(pauseBuffer = size)) }
+
     suspend fun setShowClock(enabled: Boolean) = update { it.copy(playback = it.playback.copy(showClock = enabled)) }
 
     suspend fun setShowVideoInfo(enabled: Boolean) = update { it.copy(playback = it.playback.copy(showVideoInfo = enabled)) }
@@ -229,6 +232,17 @@ class PreferencesRepository(private val storage: PreferencesStorage) {
         update { it.copy(sync = it.sync.copy(staleWarningDays = applied)) }
         return applied
     }
+
+    // ---- search ----
+
+    /** Records a search (newest first, case-insensitive de-duplication, at most [PreferencesCodec.MAX_RECENT_SEARCHES]). */
+    suspend fun addRecentSearch(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        update { it.copy(recentSearches = RecentSearchList.add(it.recentSearches, q, PreferencesCodec.MAX_RECENT_SEARCHES)) }
+    }
+
+    suspend fun clearRecentSearches() = update { it.copy(recentSearches = emptyList()) }
 
     /** Back to defaults and removes the stored record ("Reset app"). */
     suspend fun reset() = mutex.withLock {

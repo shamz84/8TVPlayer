@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phone settings: chip choices, inline guide, group visibility, version (mockup parity) -->
+    <string name="p4_app_version">8TV Player %1$s</string>
+    <string name="p4_playlist_refresh_every">Refresh playlist every</string>
+    <string name="p4_pic_normal">Normal</string>
+    <string name="p4_pic_zoom">Zoom</string>
+    <string name="p4_pic_stretch">Stretch</string>
+    <string name="p4_choice_more">More…</string>
+    <string name="p4_guide_intro">If a playlist has no programme data, point it at an XMLTV guide. Test it first; nothing is saved unless the test passes.</string>
+    <string name="p4_guide_url_label">Guide (XMLTV) URL</string>
+    <string name="p4_groups_show">Show groups</string>
+    <string name="p4_groups_hide">Hide list</string>
+    <string name="p4_groups_hint">Locked groups need the parental PIN to open. Switching one asks for the PIN.</string>
+
+    <!-- Phone onboarding (mockup parity) -->
+    <string name="p4_onb_welcome_body">Add your playlist once. Live TV, the guide, movies and TV shows are ready in a minute.</string>
+    <string name="p4_onb_bullet_never_merged">Playlists are never merged</string>
+    <string name="p4_onb_bullet_manage">Rename, refresh or remove any time</string>
+    <string name="p4_onb_bullet_curated">Curated TV guide on by default</string>
+    <string name="p4_onb_xtream_title">Process Xtream account</string>
+    <string name="p4_onb_xtream_subtitle">Movies, series, guide and catch-up</string>
+    <string name="p4_onb_epg_subtitle">Matched guide with your provider filling the gaps</string>
+    <string name="p4_onb_error_dismiss">Dismiss</string>
+    <string name="p4_onb_error_title_not_found_or_not_shared">File not found or not shared</string>
+    <string name="p4_onb_error_title_not_shared">Drive file is not shared</string>
+    <string name="p4_onb_error_title_quota_exceeded">Download limit reached</string>
+    <string name="p4_onb_error_title_network">Connection problem</string>
+    <string name="p4_onb_error_title_invalid_input">Not a playable playlist</string>
+    <string name="p4_onb_error_title_account_expired">Account expired</string>
+    <string name="p4_onb_error_title_other">Something went wrong</string>
+    <string name="p4_onb_stage_playlist_caption">Downloading channels list</string>
+    <string name="p4_onb_stage_channels_caption">Sorting groups and numbers</string>
+    <string name="p4_onb_stage_catalog_caption">Movies and TV shows</string>
+    <string name="p4_onb_stage_guide_caption">Matching the TV guide</string>
+    <string name="p4_onb_open_live_tv">Open Live TV</string>
+    <string name="p4_onb_add_another">Add another</string>
+</resources>

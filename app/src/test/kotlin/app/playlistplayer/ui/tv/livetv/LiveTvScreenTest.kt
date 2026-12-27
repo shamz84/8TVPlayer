@@ -268,7 +268,7 @@ class LiveTvScreenTest {
         val inDetails = hasAnyAncestor(hasTestTag(LiveTvTags.DETAILS))
         // Opens on the airing programme of the first channel.
         assertThat(exists(hasText("The Celebrity Traitors") and inDetails)).isTrue()
-        assertThat(exists(hasText(f.bbcOne.name) and inDetails)).isTrue()
+        assertThat(exists(hasText(f.bbcOne.name, substring = true) and inDetails)).isTrue()
         assertThat(vm.focused.value?.channel).isEqualTo(f.bbcOne)
     }
 

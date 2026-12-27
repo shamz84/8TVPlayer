@@ -27,6 +27,8 @@ data class CatchupRequest(
     val programmeStopMillis: Long,
     val title: String?,
     val programmeId: Long? = null,
+    /** The guide's blurb for the programme, shown on the player banner for context. */
+    val description: String? = null,
 ) {
     val window: ProgrammeWindow
         get() = ProgrammeWindow(Instant.ofEpochMilli(programmeStartMillis), Instant.ofEpochMilli(programmeStopMillis))

@@ -106,6 +106,7 @@ import app.playlistplayer.feature.search.SearchViewModel
 import app.playlistplayer.feature.settings.AllowedFormatsSource
 import app.playlistplayer.feature.settings.EpgGuideSettingsStore
 import app.playlistplayer.feature.settings.ParentalContentFilter
+import app.playlistplayer.feature.settings.PauseBufferSize
 import app.playlistplayer.feature.settings.ParentalControl
 import app.playlistplayer.feature.settings.ParentalPlaylistAuthorizer
 import app.playlistplayer.feature.settings.PinPromptBroker
@@ -733,7 +734,17 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
         resetProgress = { titleKey -> playbackProgressRepository.resetUnfinished(titleKey) },
     )
 
-    fun searchViewModel(): SearchViewModel = SearchViewModel(searchRepository, visibilityChanges())
+    fun searchViewModel(): SearchViewModel = SearchViewModel(
+        searchRepository,
+        visibilityChanges(),
+        recentStore = app.playlistplayer.feature.search.PreferencesRecentSearchStore(preferencesRepository),
+        liveInfo = app.playlistplayer.feature.search.ChannelSearchLiveInfo(liveChannelSource, nowNextSource, favouritesRepository),
+        trendingSource = app.playlistplayer.feature.search.CatalogTrendingSource(
+            trendingRepository,
+            vodCatalogRepository,
+            { playlistStore.playlists().map { SearchPlaylist(it.id, it.name) } },
+        ),
+    )
 
     /** Starts index maintenance for the process lifetime; call once from `PlaylistPlayerApp.onCreate`. */
     fun startSearchIndexing(): Job = searchIndexer.start(applicationScope)
@@ -810,7 +821,7 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
     val playback: PlaybackHolder = PlaybackHolder(
         createPlayer = {
             val prefs = preferencesRepository.snapshot.value?.playback
-            PlayerFactory(appContext, PlayerSettings(tunnelingEnabled = prefs?.tunneling == true), baseClient = okHttpClient).create()
+            PlayerFactory(appContext, PlayerSettings(tunnelingEnabled = prefs?.tunneling == true, timeshift = timeshiftConfig(prefs?.pauseBuffer ?: PauseBufferSize.MEDIUM)), baseClient = okHttpClient).create()
         },
         createController = { player ->
             ExoPlaybackController(
@@ -893,6 +904,12 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
                 liveCoordinator.invalidate()
             }
         }
+        // The pause buffer size applies to the next channel played; turning it off ends a kept stream.
+        applicationScope.launch {
+            preferencesRepository.preferences.map { it.playback.pauseBuffer }.distinctUntilChanged().drop(1).collect { size ->
+                withContext(Dispatchers.Main) { playback.playerOrNull?.timeshift?.updateConfig(timeshiftConfig(size)) }
+            }
+        }
         // Tunneling applies to the existing player without re-creating it.
         applicationScope.launch {
             preferencesRepository.preferences.map { it.playback.tunneling }.distinctUntilChanged().drop(1).collect { enabled ->
@@ -900,6 +917,12 @@ class AppContainer(context: Context, private val overrides: Overrides = Override
             }
         }
     }
+
+    private fun timeshiftConfig(size: PauseBufferSize) = app.playlistplayer.core.player.timeshift.TimeshiftConfig(
+        enabled = size != PauseBufferSize.OFF,
+        capacityBytes = size.bytes,
+        directory = java.io.File(appContext.cacheDir, "timeshift"),
+    )
 
     /** Emits when any playlist's active playlist or catalog generation changes. */
     private fun generationChanges(): Flow<Unit> =

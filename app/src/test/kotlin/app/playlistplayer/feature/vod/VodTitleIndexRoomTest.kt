@@ -76,6 +76,39 @@ class VodTitleIndexRoomTest {
     }
 
     @Test
+    fun nameSearchMatchesWordsInOrderInTheChosenSortAndSkipsHiddenCategories() = runBlocking<Unit> {
+        env.syncCatalog(
+            main,
+            movies = listOf(
+                TestMovie(1, "EN - Dune (2021)", "1", tmdb = "438631"),
+                TestMovie(2, "EN - Dune: Part Two (2024)", "1"),
+                TestMovie(3, "EN - Breaking Bad: The Movie (2019)", "1"),
+                TestMovie(4, "EN - Adult Dune (2020)", "9"),
+                TestMovie(5, "EN - Amélie (2001)", "1"),
+            ),
+        )
+        env.titleIndexer.ensureFresh(main)
+        val hidden = setOf("9")
+        suspend fun names(query: String, sort: VodSort = VodSort.A_Z) =
+            env.vod.search(main, VodKind.MOVIE, query, sort, hidden, 0, 20).map { it.title }
+
+        assertThat(names("dune")).containsExactly("Dune", "Dune: Part Two").inOrder()
+        assertThat(env.vod.searchCount(main, VodKind.MOVIE, "dune", hidden)).isEqualTo(2)
+        assertThat(names("dune", VodSort.RELEASE_YEAR)).containsExactly("Dune: Part Two", "Dune").inOrder()
+        // Words in order, partial words, case, accents and punctuation do not matter.
+        assertThat(names("BREAK bad")).containsExactly("Breaking Bad: The Movie")
+        assertThat(names("bad break")).isEmpty()
+        assertThat(names("AMÉLIE")).containsExactly("Amelie")
+        // The hidden-category title is never found; wildcards are not special.
+        assertThat(names("adult")).isEmpty()
+        assertThat(names("%")).isEmpty()
+        assertThat(names("_")).isEmpty()
+        assertThat(env.vod.searchCount(main, VodKind.MOVIE, "%", hidden)).isEqualTo(0)
+        // Paging walks the matches.
+        assertThat(env.vod.search(main, VodKind.MOVIE, "dune", VodSort.A_Z, hidden, 1, 5).map { it.title }).containsExactly("Dune: Part Two")
+    }
+
+    @Test
     fun aCatalogSyncRecomputesTheKeysAndSwapsTheOldGenerationOut() = runBlocking<Unit> {
         env.syncCatalog(main, movies = listOf(TestMovie(1, "EN - Dune (2021)", "1", tmdb = "438631"), TestMovie(2, "EN - Leo (2023)", "1")))
         env.titleIndexer.ensureFresh(main)

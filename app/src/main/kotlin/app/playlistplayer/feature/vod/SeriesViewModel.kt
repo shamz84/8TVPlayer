@@ -105,6 +105,11 @@ class SeriesViewModel(
     private val mutableState = MutableStateFlow(SeriesUiState())
     val state: StateFlow<SeriesUiState> = mutableState.asStateFlow()
 
+    private val mutableResumeTarget = MutableStateFlow<SeriesResume.Target?>(null)
+
+    /** Where the main Play / Resume button goes; follows every progress change (null until episodes load). */
+    val resumeTarget: StateFlow<SeriesResume.Target?> = mutableResumeTarget.asStateFlow()
+
     private var title: CatalogTitle? = null
     private var prefs = VersionPreferences()
     private var ranked: List<VodVersion> = emptyList()
@@ -399,6 +404,24 @@ class SeriesViewModel(
                 episodes = rows,
             )
         }
+        publishResumeTarget(t)
+    }
+
+    private suspend fun publishResumeTarget(t: CatalogTitle) {
+        val entries = try {
+            progress.recent(SeriesResume.SCAN).filter { it.key.titleKey == t.key }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        mutableResumeTarget.value = SeriesResume.pick(order, entries)
+    }
+
+    /** "Start over": the first episode from its beginning. */
+    suspend fun startOverRequest(): PlaybackRequest? {
+        val first = order.firstOrNull() ?: return null
+        return playbackRequest(first, versionId = null, resume = false)
     }
 
     private fun publishVersions() {

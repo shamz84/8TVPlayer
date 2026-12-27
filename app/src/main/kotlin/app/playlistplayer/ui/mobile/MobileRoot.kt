@@ -69,7 +69,14 @@ import app.playlistplayer.ui.mobile.vod.MobileTitleDetailScreen
 import app.playlistplayer.ui.mobile.vod.MobileVodBrowseScreen
 import app.playlistplayer.ui.tv.TvRootDependencies
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import app.playlistplayer.feature.library.SavedChannel
+import app.playlistplayer.feature.live.isStreamActive
+import app.playlistplayer.ui.mobile.livetv.CachedCopyNotice
+import app.playlistplayer.ui.mobile.livetv.MobileLiveFavourites
 import app.playlistplayer.ui.common.navigation.EntryViewModelStores
 
 /** The VOD screens' inputs; the same object the TV tree takes ([VodDependencies]). */
@@ -84,13 +91,16 @@ typealias MobilePlaybackDependencies = PlaybackDependencies
  * unit builds it once. [vod] enables Movies / Series; [playback] enables the in-app players (without
  * it a channel tap falls back to `shared.onPlayChannel`). [guide] enables Live TV's guide grid and catch-up;
  * with [playback] too, live channels play through the shared `LivePlayerViewModel` (now/next,
- * other versions, "Restart programme") instead of `playback.liveSources`.
+ * other versions, "Restart programme") instead of `playback.liveSources`. [cachedCopy] (optional)
+ * emits a notice while the playlist is served from its cached copy: Live TV then shows the
+ * "Using cached copy from <date>. Retry / Dismiss" banner (null emissions hide it).
  */
 class MobileRootDependencies(
     val shared: TvRootDependencies,
     val vod: MobileVodDependencies? = null,
     val playback: MobilePlaybackDependencies? = null,
     val guide: MobileGuideDependencies? = null,
+    val cachedCopy: Flow<CachedCopyNotice?>? = null,
 )
 
 /**
@@ -178,6 +188,7 @@ private fun MobileApp(dependencies: MobileRootDependencies?) {
                     onChannelChanged = { screen -> if (nav.top?.id == top.id) navigate(nav.replaceTop(screen)) },
                     push = { navigate(nav.push(it)) },
                     onClose = { close(top) },
+                    onOpenSettings = { navigate(nav.select(Destination.Settings)) },
                 )
             }
         }
@@ -262,8 +273,26 @@ private fun TopLevel(
             val guide = dependencies?.guide
             if (guide != null) {
                 val liveTv = viewModel(key = "mobile-livetv") {
-                    LiveTvViewModel(dependencies.shared.liveBrowseSource, { playlistId -> guide.coordinator.lastChannel(playlistId) }, liveText)
+                    LiveTvViewModel(
+                        dependencies.shared.liveBrowseSource,
+                        { playlistId -> guide.coordinator.lastChannel(playlistId) },
+                        liveText,
+                        history = guide.history.state,
+                        streamActive = dependencies.playback?.controller?.state?.map { it.isStreamActive() }?.distinctUntilChanged()
+                            ?: flowOf(false),
+                    )
                 }
+                // Channel favourites share the Home ViewModel (same key: one instance for both tabs).
+                val homeViewModel = screens?.let { s -> viewModel(key = "mobile-home") { s.home() } }
+                val favouriteFlow = homeViewModel?.favouriteChannels ?: remember { MutableStateFlow(emptyList<SavedChannel>()) }
+                val favouriteChannels by favouriteFlow.collectAsStateWithLifecycle()
+                val favourites = if (homeViewModel != null) {
+                    remember(favouriteChannels, homeViewModel) { MobileLiveFavourites(favouriteChannels, homeViewModel::toggleChannelFavourite) }
+                } else {
+                    null
+                }
+                val cachedFlow = dependencies.cachedCopy ?: remember { flowOf<CachedCopyNotice?>(null) }
+                val cachedCopy by cachedFlow.collectAsStateWithLifecycle(initialValue = null)
                 LaunchedEffect(pendingGroup) {
                     pendingGroup?.let {
                         liveTv.selectGroup(it)
@@ -282,6 +311,16 @@ private fun TopLevel(
                         }
                     },
                     onPlayCatchup = { request -> if (dependencies.playback != null) push(MobileScreen.CatchupPlayer(request)) },
+                    browseSource = dependencies.shared.liveBrowseSource,
+                    favourites = favourites,
+                    cachedCopy = cachedCopy,
+                    onPlayRow = { playlistId, ordinal ->
+                        if (dependencies.playback != null) {
+                            push(MobileScreen.ChannelPlayer(playlistId, ordinal))
+                        } else {
+                            dependencies.shared.onPlayChannel(ChannelRow(playlistId, ordinal, number = null, name = "", logoUrl = null))
+                        }
+                    },
                 )
                 return
             }
@@ -336,6 +375,7 @@ private fun TopLevel(
                 onPlayChannel = { channel -> playChannel(channel.playlistId, channel.ordinal) },
                 onOpenTitle = { title -> openTitle(title.kind, title.playlistId, title.anchorId) },
                 onOpenGroup = { group -> openGroup(group.key) },
+                nowNext = dependencies?.guide?.nowNext,
             )
         } else {
             MobilePlaceholder(destination)
@@ -426,6 +466,7 @@ private fun FullscreenEntry(
     onChannelChanged: (MobileScreen) -> Unit,
     push: (MobileScreen) -> Unit,
     onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val playback = dependencies?.playback
     if (playback == null) {
@@ -476,6 +517,7 @@ private fun FullscreenEntry(
                     }
                 },
                 onExit = onClose,
+                onOpenSettings = onOpenSettings,
             )
         }
         is MobileScreen.CatchupPlayer -> {

@@ -96,9 +96,13 @@ class PlaylistSyncer(
         val vaultEntries: Int,
     )
 
-    suspend fun sync(playlistId: Long): SyncOutcome = mutex.withLock { syncLocked(playlistId) }
+    /**
+     * Syncs the playlist. With [force] the stored fingerprint is ignored, so the file is always
+     * downloaded and parsed (a refresh the user asked for must never be answered from "unchanged").
+     */
+    suspend fun sync(playlistId: Long, force: Boolean = false): SyncOutcome = mutex.withLock { syncLocked(playlistId, force) }
 
-    private suspend fun syncLocked(playlistId: Long): SyncOutcome {
+    private suspend fun syncLocked(playlistId: Long, force: Boolean): SyncOutcome {
         val playlist = store.playlist(playlistId)
             ?: return SyncOutcome.Failed(KIND_NO_PLAYLIST, "Playlist $playlistId does not exist", retryable = false)
         val reference = secureStore.sourceReference(playlistId)
@@ -106,7 +110,7 @@ class PlaylistSyncer(
 
         val state = store.syncState(playlistId)
         // No fingerprint before the first successful sync, so the first sync always downloads.
-        val previous = state?.takeIf { it.activeGeneration != null }?.toSourceVersion()
+        val previous = if (force) null else state?.takeIf { it.activeGeneration != null }?.toSourceVersion()
         var generation: Long? = null
 
         val result = try {

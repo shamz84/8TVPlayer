@@ -48,6 +48,21 @@ object SettingsTexts {
             ?: SettingsText(R.string.settings_health_cached_undated)
     }
 
+    /**
+     * How fresh the playlist is (R48): when its source file was last modified (Drive `modifiedTime`;
+     * for sources that do not report it, when the app last downloaded a changed copy), and when the
+     * app last checked. Comparing the first with the pipeline's upload time shows a stale source.
+     */
+    fun freshness(summary: PlaylistSummary): List<SettingsText> = buildList {
+        val fileModified = summary.sourceModifiedTime
+        val downloaded = summary.contentUpdatedAt
+        when {
+            fileModified != null -> add(SettingsText(R.string.settings_file_updated, dateTime(fileModified)))
+            downloaded != null -> add(SettingsText(R.string.settings_file_downloaded, dateTime(downloaded)))
+        }
+        summary.lastSuccessAt?.let { add(SettingsText(R.string.settings_last_checked, dateTime(it))) }
+    }
+
     /** Account lines (status, expiry, connections); empty when the playlist has no known account. */
     fun account(summary: PlaylistSummary): List<SettingsText> {
         val account = summary.account ?: return if (summary.accountExpired) listOf(SettingsText(R.string.settings_account_expired)) else emptyList()

@@ -1,6 +1,7 @@
 package app.playlistplayer.ui.mobile.vod
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,18 +61,19 @@ object MobileTitleDetailTags {
     const val PLAY = "mobile.detail.play"
     const val VERSIONS = "mobile.detail.versions"
     const val FAVOURITE = "mobile.detail.favourite"
+    const val WATCHED = "mobile.detail.watched"
+    const val MORE = "mobile.detail.more"
 }
 
 /**
  * Movie detail on phone (R12–R15) over [TitleDetailViewModel]: poster and details, Play / Resume /
- * Start over, favourite, language and quality filter chips, and the version list in a "Versions"
- * bottom sheet (picking one stores it as this title's default, as on TV).
+ * Start over, favourite, watched, reset / remove-from-continue actions, language and quality filter
+ * chips, and the inline version list (picking one stores it as this title's default, as on TV).
  */
 @Composable
 fun MobileTitleDetailScreen(viewModel: TitleDetailViewModel, onPlay: (PlaybackRequest) -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var versionsOpen by remember { mutableStateOf(false) }
     val play: (Boolean) -> Unit = { resume -> scope.launch { viewModel.playbackRequest(resume)?.let(onPlay) } }
 
     MobileUiState(state = MobileVodStates.movie(state, stringResource(R.string.vod_title_not_found)), modifier = modifier) { s ->
@@ -87,39 +101,39 @@ fun MobileTitleDetailScreen(viewModel: TitleDetailViewModel, onPlay: (PlaybackRe
                 }
             }
             item {
-                Row(
-                    modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding),
-                    horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
-                ) {
-                    FavouriteButton(s.isFavourite, viewModel::toggleFavourite)
-                    if (s.versions.size > 1) {
-                        OutlinedButton(onClick = { versionsOpen = true }, modifier = Modifier.testTag(MobileTitleDetailTags.VERSIONS)) {
-                            Text(stringResource(R.string.mobile_versions_button, s.versions.size))
-                        }
-                    }
-                }
+                MovieActions(
+                    s = s,
+                    onToggleFavourite = viewModel::toggleFavourite,
+                    onToggleWatched = viewModel::toggleWatched,
+                    onResetProgress = viewModel::resetProgress,
+                    onRemoveFromContinue = viewModel::removeFromContinue,
+                )
             }
             s.playError?.let { error -> item { PlayErrorText(error) } }
             item { Details(s, onRetry = viewModel::retryDetails) }
             item { MobileChipRow(stringResource(R.string.vod_filter_language), s.languageChips, { languageLabel(it) }, viewModel::selectLanguage) }
             item { MobileChipRow(stringResource(R.string.vod_filter_quality), s.qualityChips, { qualityLabel(it) }, viewModel::selectQuality) }
-            s.versions.firstOrNull { it.isSelected }?.let { selected ->
-                item {
-                    Column(modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding)) {
-                        Text(stringResource(R.string.vod_versions), style = MaterialTheme.typography.labelLarge, color = UiTokens.OnSurfaceMuted)
-                        Text(selected.label, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(versionSupporting(selected), style = MaterialTheme.typography.bodySmall, color = UiTokens.OnSurfaceMuted)
-                    }
+            if (s.versions.isNotEmpty()) {
+                item(key = "versions-title") {
+                    Text(
+                        text = stringResource(R.string.p3_versions_inline_title, s.versions.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier
+                            .padding(horizontal = MobileDimens.ScreenPadding)
+                            .testTag(MobileTitleDetailTags.VERSIONS)
+                            .semantics { heading() },
+                    )
+                }
+                items(s.versions, key = { "version:${it.id}" }) { row ->
+                    ListItem(
+                        leadingContent = { RadioButton(selected = row.isSelected, onClick = null) },
+                        headlineContent = { Text(row.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(versionSupporting(row)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = row.isSelected, role = Role.RadioButton) { viewModel.selectVersion(row.id) },
+                    )
                 }
             }
-        }
-        if (versionsOpen) {
-            OptionsSheet(
-                title = stringResource(R.string.vod_versions),
-                options = s.versions.map { it.toSheetOption() },
-                onPick = viewModel::selectVersion,
-                onDismiss = { versionsOpen = false },
-            )
         }
     }
 }
@@ -186,4 +200,61 @@ internal fun PlayErrorText(error: PlayError) {
         color = UiTokens.Error,
         modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding).semantics { liveRegion = LiveRegionMode.Assertive },
     )
+}
+
+/**
+ * Second action row: favourite, mark watched / unwatched, and (while a position is saved) a More
+ * menu with Reset progress and Remove from Continue watching.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MovieActions(
+    s: TitleDetailUiState,
+    onToggleFavourite: () -> Unit,
+    onToggleWatched: () -> Unit,
+    onResetProgress: () -> Unit,
+    onRemoveFromContinue: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val moreLabel = stringResource(R.string.p3_more_actions)
+    FlowRow(
+        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding),
+        horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+    ) {
+        FavouriteButton(s.isFavourite, onToggleFavourite)
+        OutlinedButton(
+            onClick = onToggleWatched,
+            modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileTitleDetailTags.WATCHED),
+        ) {
+            Text(stringResource(if (s.watched) R.string.p3_movie_watched_toggle_on else R.string.p3_movie_watched_toggle_off))
+        }
+        if (s.resumePositionMs != null) {
+            Box {
+                OutlinedButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .sizeIn(minHeight = MobileDimens.MinTouchTarget)
+                        .testTag(MobileTitleDetailTags.MORE)
+                        .semantics { contentDescription = moreLabel },
+                ) { Text("⋯") }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.vod_reset_progress)) },
+                        onClick = {
+                            menuOpen = false
+                            onResetProgress()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.vod_remove_from_continue)) },
+                        onClick = {
+                            menuOpen = false
+                            onRemoveFromContinue()
+                        },
+                    )
+                }
+            }
+        }
+    }
 }

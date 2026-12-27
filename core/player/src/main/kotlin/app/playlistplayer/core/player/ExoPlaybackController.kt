@@ -9,6 +9,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import app.playlistplayer.core.player.timeshift.SkipPlan
+import app.playlistplayer.core.player.timeshift.TimeshiftState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,7 +74,7 @@ class ExoPlaybackController(
     clock: () -> Long = SystemClock::elapsedRealtime,
     onTransition: (PlaybackState) -> Unit = {},
     private val progressPollMs: Long = 500,
-    diagnosticsSink: (String) -> Unit = {},
+    private val diagnosticsSink: (String) -> Unit = {},
 ) : PlaybackDriver {
 
     private val exo = player.exoPlayer
@@ -106,6 +108,7 @@ class ExoPlaybackController(
     val debugStats: StateFlow<PlaybackDebugStats> = mutableDebugStats.asStateFlow()
 
     private var lastPositionMs = C.TIME_UNSET
+    private var timeshiftPolls = 0
     private var droppedFrames = 0L
     private var videoDecoderName: String? = null
     private var audioDecoderName: String? = null
@@ -195,12 +198,57 @@ class ExoPlaybackController(
         }
     }
 
+    /** Pause / rewind state of the current live channel (R44-R47). */
+    val timeshiftState: StateFlow<TimeshiftState> = player.timeshift.state
+
     /** Zap to [sources] (selected version first, then other versions in comparator order). */
-    fun play(sources: List<PlayableSource>, startPositionMs: Long? = null) = machine.play(sources, startPositionMs)
+    fun play(sources: List<PlayableSource>, startPositionMs: Long? = null) {
+        player.timeshift.release()
+        machine.play(sources, startPositionMs)
+    }
 
-    fun retry() = machine.retry()
+    /** The user's Retry: starts again at the live edge, dropping any kept stream. */
+    fun retry() {
+        player.timeshift.release()
+        machine.retry()
+    }
 
-    fun stop() = machine.stop()
+    fun stop() {
+        machine.stop()
+        player.timeshift.release()
+    }
+
+    /**
+     * Pause that keeps the live stream running in the pause buffer (R44). Returns false, leaving the
+     * player playing, when the item cannot be buffered (feature off, HLS, VOD, low storage).
+     */
+    fun pauseLive(): Boolean {
+        if (machine.currentSource?.isLive != true || !player.timeshift.enabled) return false
+        if (!player.timeshift.startRecording(bufferedAheadMs())) return false
+        exo.playWhenReady = false
+        return true
+    }
+
+    /** Skips the picture by [deltaMs] (negative = back, R46); false when there is nowhere to go. */
+    fun skip(deltaMs: Long): Boolean {
+        val source = machine.currentSource ?: return false
+        val plan = player.timeshift.planSkip(deltaMs, bufferedAheadMs()) ?: return false
+        when (plan) {
+            SkipPlan.GoLive -> goLive()
+            is SkipPlan.Seek -> {
+                player.timeshift.requestAttach(plan.position)
+                resetStats()
+                player.prepare(source, null)
+            }
+        }
+        return true
+    }
+
+    /** Drops the kept stream and rejoins the channel at the live edge (R45). */
+    fun goLive() {
+        player.timeshift.release()
+        machine.restartCurrent()
+    }
 
     fun pause() {
         exo.playWhenReady = false
@@ -213,6 +261,7 @@ class ExoPlaybackController(
     /** Stops, detaches from the player and cancels all jobs. Does not release the ExoPlayer. */
     fun close() {
         machine.stop()
+        player.timeshift.release()
         exo.removeListener(listener)
         exo.removeAnalyticsListener(analyticsListener)
         scope.cancel()
@@ -258,7 +307,27 @@ class ExoPlaybackController(
         if (machine.state.value is PlaybackState.Preparing || machine.state.value is PlaybackState.Playing) {
             diagnostics.sample(diagnosticSnapshot())
         }
+        pollTimeshift()
     }
+
+    /** Keeps the behind-live figures current, and frees the kept stream once playback has ended. */
+    private fun pollTimeshift() {
+        if (!player.timeshift.isActive) return
+        when (machine.state.value) {
+            is PlaybackState.Idle,
+            is PlaybackState.Failed,
+            is PlaybackState.AccountExpired,
+            is PlaybackState.ConnectionLimit,
+            is PlaybackState.Ended,
+            -> player.timeshift.release()
+            else -> {
+                player.timeshift.refresh(bufferedAheadMs())
+                if (++timeshiftPolls % TIMESHIFT_LOG_EVERY_POLLS == 0) player.timeshift.debugLine(bufferedAheadMs())?.let(diagnosticsSink)
+            }
+        }
+    }
+
+    private fun bufferedAheadMs(): Long = (exo.totalBufferedDuration).coerceAtLeast(0)
 
     private fun diagnosticSnapshot() = PlaybackDiagnosticSnapshot(
         positionMs = exo.currentPosition.coerceAtLeast(0),
@@ -286,3 +355,5 @@ class ExoPlaybackController(
         pixelWidthHeightRatio = pixelWidthHeightRatio,
     )
 }
+
+private const val TIMESHIFT_LOG_EVERY_POLLS = 10

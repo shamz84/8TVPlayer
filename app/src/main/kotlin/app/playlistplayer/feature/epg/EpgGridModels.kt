@@ -67,7 +67,13 @@ data class FocusedProgramme(
 /** OK on the airing programme: Watch live, or Restart when [canRestart]. */
 data class AiringChoice(val channelOrdinal: Int, val programmeId: Long, val title: String?, val canRestart: Boolean)
 
-/** Programme detail dialog. Has no play action unless [catchupAvailable]. */
+/** The programme after another one on the same channel ("Next: ..." line of the details). */
+data class NextProgramme(val title: String?, val startMillis: Long)
+
+/**
+ * Programme detail dialog. Has no play action unless [catchupAvailable]. [next] is the following
+ * programme once known ([nextLoaded]); loaded and null means the last programme in the guide.
+ */
 data class ProgrammeDetails(
     val channelOrdinal: Int,
     val programmeId: Long,
@@ -81,6 +87,8 @@ data class ProgrammeDetails(
     val stopMillis: Long,
     val timing: ProgrammeTiming,
     val catchupAvailable: Boolean,
+    val next: NextProgramme? = null,
+    val nextLoaded: Boolean = false,
 )
 
 data class EpgGridUiState(

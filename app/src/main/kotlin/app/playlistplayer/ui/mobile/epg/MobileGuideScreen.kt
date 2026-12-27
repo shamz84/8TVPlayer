@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -26,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -55,6 +59,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -67,11 +74,14 @@ import app.playlistplayer.feature.epg.EpgEvent
 import app.playlistplayer.feature.epg.EpgGridUiState
 import app.playlistplayer.feature.epg.EpgGridViewModel
 import app.playlistplayer.feature.epg.EpgRow
+import app.playlistplayer.feature.epg.FocusedProgramme
 import app.playlistplayer.feature.epg.ProgrammeDetails
 import app.playlistplayer.feature.epg.ProgrammeTiming
 import app.playlistplayer.feature.live.CatchupRequest
 import app.playlistplayer.feature.live.LiveChannel
+import app.playlistplayer.ui.common.GuideRuler
 import app.playlistplayer.ui.common.UiTokens
+import app.playlistplayer.ui.common.rememberGuideDateFormatter
 import app.playlistplayer.ui.mobile.MobileDimens
 import app.playlistplayer.ui.mobile.MobileEmpty
 import app.playlistplayer.ui.mobile.MobileError
@@ -89,8 +99,11 @@ object MobileGuideTags {
     const val DAYS = "mobile.guide.days"
     const val GRID = "mobile.guide.grid"
     const val NOW_LINE = "mobile.guide.nowLine"
+    const val NOW_PILL = "mobile.guide.nowPill"
+    const val DAY_TICK = "mobile.guide.dayTick"
     const val EARLIER = "mobile.guide.earlier"
     const val LATER = "mobile.guide.later"
+    const val STRIP = "mobile.guide.strip"
 }
 
 /** Playlist and group of the shown grid; tapping it opens the group list (phone Live TV). */
@@ -133,8 +146,19 @@ fun MobileGuideGrid(
     resetOnEntry: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val focused by viewModel.focusedProgramme.collectAsStateWithLifecycle()
     val playCatchup by rememberUpdatedState(onPlayCatchup)
     val watchLive by rememberUpdatedState(onWatchLive)
+    // The programme chosen by a first tap: it fills the strip above the grid; tapping it again (or Watch) acts.
+    var selection by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    val onTap: (GuideTap) -> Unit = { tap ->
+        if (tap is GuideTap.Programme && selection != (tap.channelOrdinal to tap.programmeId)) {
+            selection = tap.channelOrdinal to tap.programmeId
+            viewModel.onFocus(tap.channelOrdinal, tap.programmeId)
+        } else {
+            viewModel.handle(tap)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         if (resetOnEntry && viewModel.state.value.rows.isNotEmpty()) viewModel.onReturn()
@@ -163,7 +187,27 @@ fun MobileGuideGrid(
                 if (state.loadFailed) {
                     MobileError(stringResource(R.string.epg_load_failed), modifier = Modifier.height(160.dp), onRetry = viewModel::refresh)
                 }
-                Grid(state, viewModel, Modifier.weight(1f))
+                val strip = focused?.takeIf { f ->
+                    selection?.let { (channel, programme) -> f.channel.ordinal == channel && f.programmeId == programme } == true
+                }
+                if (strip != null) {
+                    SelectedProgrammeStrip(
+                        focused = strip,
+                        onWatch = {
+                            val id = strip.programmeId
+                            if (strip.timing == ProgrammeTiming.AIRING && id != null) {
+                                viewModel.handle(GuideTap.Programme(strip.channel.ordinal, id))
+                            } else {
+                                watchLive(strip.channel)
+                            }
+                        },
+                        onPlayFromStart = strip.programmeId?.takeIf { strip.timing == ProgrammeTiming.PAST && strip.catchup }?.let { id ->
+                            { viewModel.handle(GuideTap.Programme(strip.channel.ordinal, id)) }
+                        },
+                        onDetails = strip.programmeId?.let { id -> { viewModel.handle(GuideTap.Details(strip.channel.ordinal, id)) } },
+                    )
+                }
+                Grid(state, onTap, selection?.second, Modifier.weight(1f))
             }
         }
     }
@@ -195,7 +239,25 @@ private fun DayChips(state: EpgGridUiState, onDay: (Int) -> Unit, onNow: () -> U
             .testTag(MobileGuideTags.DAYS)
             .semantics { contentDescription = description },
     ) {
-        item(key = "now") { AssistChip(onClick = onNow, label = { Text(stringResource(R.string.epg_now)) }) }
+        item(key = "now") {
+            val pill = GuideRuler.nowPill(state.nowMillis, state.windowStartMillis, state.windowEndMillis)
+            val now = stringResource(R.string.epg_now)
+            AssistChip(
+                onClick = onNow,
+                modifier = Modifier.testTag(MobileGuideTags.NOW_PILL),
+                label = {
+                    Text(
+                        when (pill) {
+                            GuideRuler.NowPill.EARLIER -> "‹ $now"
+                            GuideRuler.NowPill.LATER -> "$now ›"
+                            GuideRuler.NowPill.NONE -> now
+                        },
+                    )
+                },
+                colors = if (pill == GuideRuler.NowPill.NONE) AssistChipDefaults.assistChipColors()
+                else AssistChipDefaults.assistChipColors(containerColor = UiTokens.Error, labelColor = Color.White),
+            )
+        }
         items(chips, key = { it.offset }) { chip ->
             val label = when (chip.label) {
                 DayLabel.TODAY -> stringResource(R.string.epg_today)
@@ -230,7 +292,7 @@ private fun PagingRow(state: EpgGridUiState, onEarlier: () -> Unit, onLater: () 
 }
 
 @Composable
-private fun Grid(state: EpgGridUiState, viewModel: EpgGridViewModel, modifier: Modifier) {
+private fun Grid(state: EpgGridUiState, onTap: (GuideTap) -> Unit, selectedProgrammeId: Long?, modifier: Modifier) {
     val time = rememberTimeFormatter()
     val geometry = GuideGeometry.of(state)
     val timelineWidth = geometry.timelineWidthDp.dp
@@ -254,17 +316,31 @@ private fun Grid(state: EpgGridUiState, viewModel: EpgGridViewModel, modifier: M
     }
 
     val gridDescription = stringResource(R.string.mobile_guide_grid_description)
+    val dateFormat = rememberGuideDateFormatter()
     Column(modifier = modifier.fillMaxSize().semantics { contentDescription = gridDescription }) {
-        // Slot header.
+        // Slot header: the window's day over the channel column, the date at each midnight.
         Row {
-            Box(Modifier.width(CHANNEL_COLUMN))
+            Box(Modifier.width(CHANNEL_COLUMN).height(HEADER_HEIGHT), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    text = dateFormat.format(GuideRuler.dateOf(state.windowStartMillis)),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = UiTokens.SpaceS),
+                )
+            }
             TimelineScroller(scroll, Modifier.weight(1f)) {
                 Box(Modifier.width(timelineWidth).height(HEADER_HEIGHT)) {
                     geometry.slotXs(state.slots).zip(state.slots).forEach { (x, slot) ->
+                        val midnight = GuideRuler.isMidnight(slot)
+                        if (midnight && slot > state.windowStartMillis) {
+                            Box(Modifier.offset(x = x.dp).width(2.dp).fillMaxHeight().background(UiTokens.Accent).testTag(MobileGuideTags.DAY_TICK))
+                        }
                         Text(
-                            text = time(slot),
+                            text = if (midnight) dateFormat.format(GuideRuler.dateOf(slot)) else time(slot),
                             style = MaterialTheme.typography.labelMedium,
-                            color = UiTokens.OnSurfaceMuted,
+                            fontWeight = if (midnight) FontWeight.SemiBold else null,
+                            color = if (midnight) UiTokens.OnBackground else UiTokens.OnSurfaceMuted,
                             modifier = Modifier.offset(x = x.dp + UiTokens.SpaceXs).align(Alignment.CenterStart),
                         )
                     }
@@ -279,7 +355,7 @@ private fun Grid(state: EpgGridUiState, viewModel: EpgGridViewModel, modifier: M
             modifier = Modifier.fillMaxSize().testTag(MobileGuideTags.GRID),
         ) {
             items(state.rows, key = { it.channel.ordinal }) { row ->
-                GridRow(row, state, geometry, scroll, time, onTap = viewModel::handle)
+                GridRow(row, state, geometry, scroll, time, selectedProgrammeId, onTap = onTap)
             }
         }
     }
@@ -302,6 +378,7 @@ private fun GridRow(
     geometry: GuideGeometry,
     scroll: ScrollState,
     time: (Long) -> String,
+    selectedProgrammeId: Long?,
     onTap: (GuideTap) -> Unit,
 ) {
     val channelDescription = stringResource(R.string.mobile_guide_channel_description, row.number, row.channel.name)
@@ -346,7 +423,8 @@ private fun GridRow(
                             cell = cell,
                             geometry = geometry,
                             subtitle = "${time(cell.startMillis)} – ${time(cell.stopMillis)}",
-                            onTap = { onTap(guideTapFor(row, cell)) },
+                            selected = cell.programmeId == selectedProgrammeId,
+                            onTap ={ onTap(guideTapFor(row, cell)) },
                             onLongPress = { onTap(guideTapFor(row, cell, longPress = true)) },
                         )
                     }
@@ -363,6 +441,7 @@ private fun GuideCell(
     cell: EpgCell,
     geometry: GuideGeometry,
     subtitle: String,
+    selected: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -379,7 +458,9 @@ private fun GuideCell(
             .offset(x = span.xDp.dp)
             .width(span.widthDp.dp)
             .fillMaxHeight()
+            .then(if (GuideRuler.isDimmed(cell.timing, cell.catchup)) Modifier.alpha(0.6f) else Modifier)
             .background(container, MaterialTheme.shapes.extraSmall)
+            .then(if (selected) Modifier.border(2.dp, UiTokens.Accent, MaterialTheme.shapes.extraSmall) else Modifier)
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.mobile_guide_play_action),
@@ -437,6 +518,7 @@ private fun AiringSheet(choice: AiringChoice, onWatchLive: () -> Unit, onRestart
 @Composable
 private fun DetailsSheet(details: ProgrammeDetails, onPlay: () -> Unit, onDismiss: () -> Unit) {
     val time = rememberTimeFormatter()
+    val dateFormat = rememberGuideDateFormatter()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -455,7 +537,13 @@ private fun DetailsSheet(details: ProgrammeDetails, onPlay: () -> Unit, onDismis
                 ProgrammeTiming.PAST -> null
             }
             Text(
-                text = listOfNotNull(details.channelName, "${time(details.startMillis)} – ${time(details.stopMillis)}", details.episodeNum, timing).joinToString(" · "),
+                text = listOfNotNull(
+                    details.channelName,
+                    GuideRuler.datePrefix(details.startMillis, System.currentTimeMillis(), dateFormat),
+                    "${time(details.startMillis)} – ${time(details.stopMillis)}",
+                    details.episodeNum,
+                    timing,
+                ).joinToString(" · "),
                 color = UiTokens.OnSurfaceMuted,
             )
             if (details.categories.isNotEmpty()) Text(details.categories.joinToString(", "), color = UiTokens.OnSurfaceMuted)
@@ -470,6 +558,78 @@ private fun DetailsSheet(details: ProgrammeDetails, onPlay: () -> Unit, onDismis
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
                 Text(stringResource(R.string.epg_close))
+            }
+        }
+    }
+}
+
+/**
+ * The selected programme above the grid (after the mockup): kicker (channel, time, On now / Ended /
+ * Catch-up / Upcoming), title, blurb, and Watch / Play from start / Details.
+ */
+@Composable
+private fun SelectedProgrammeStrip(
+    focused: FocusedProgramme,
+    onWatch: () -> Unit,
+    onPlayFromStart: (() -> Unit)?,
+    onDetails: (() -> Unit)?,
+) {
+    val time = rememberTimeFormatter()
+    val dateFormat = rememberGuideDateFormatter()
+    val status = when (focused.timing) {
+        ProgrammeTiming.AIRING -> stringResource(R.string.p1ph_strip_on_now)
+        ProgrammeTiming.PAST -> stringResource(if (focused.catchup) R.string.p1ph_strip_catchup else R.string.p1ph_strip_ended)
+        ProgrammeTiming.FUTURE -> stringResource(R.string.p1ph_strip_upcoming)
+        null -> null
+    }
+    val start = focused.startMillis
+    val stop = focused.stopMillis
+    val kicker = listOfNotNull(
+        focused.channel.name,
+        start?.let { GuideRuler.datePrefix(it, System.currentTimeMillis(), dateFormat) },
+        if (start != null && stop != null) "${time(start)} – ${time(stop)}" else null,
+        status,
+    ).joinToString(" · ")
+    val description = stringResource(R.string.p1ph_strip_description)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = UiTokens.SpaceS, vertical = UiTokens.SpaceXs)
+            .clip(RoundedCornerShape(16.dp))
+            .background(UiTokens.Surface)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag(MobileGuideTags.STRIP)
+            .semantics { contentDescription = description },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(kicker, style = MaterialTheme.typography.labelMedium, color = UiTokens.OnSurfaceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = focused.title ?: stringResource(R.string.epg_untitled),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        focused.description?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = UiTokens.OnSurfaceMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS), modifier = Modifier.padding(top = UiTokens.SpaceXs)) {
+            val padding = PaddingValues(horizontal = 12.dp)
+            Button(onClick = onWatch, contentPadding = padding, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
+                Text(
+                    stringResource(if (focused.timing == ProgrammeTiming.AIRING) R.string.epg_watch_live else R.string.p1ph_strip_watch_channel),
+                    maxLines = 1,
+                )
+            }
+            if (onPlayFromStart != null) {
+                OutlinedButton(onClick = onPlayFromStart, contentPadding = padding, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
+                    Text(CATCHUP_ICON + " " + stringResource(R.string.epg_play_from_start), maxLines = 1)
+                }
+            }
+            if (onDetails != null) {
+                TextButton(onClick = onDetails, contentPadding = padding, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
+                    Text(stringResource(R.string.mobile_guide_details_action), maxLines = 1)
+                }
             }
         }
     }

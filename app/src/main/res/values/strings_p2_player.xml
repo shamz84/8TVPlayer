@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phone live / catch-up player: options bar and right-hand panels (mockup parity). -->
+    <string name="p2_channels">Channel list</string>
+    <string name="p2_picture">Picture format</string>
+    <string name="p2_pip">Picture in picture</string>
+    <string name="p2_picture_title">Picture</string>
+    <string name="p2_channels_title">Channels</string>
+    <string name="p2_audio_subtitles">Audio and subtitles</string>
+    <string name="p2_versions_title">Other versions</string>
+    <string name="p2_version_playing">Playing</string>
+    <string name="p2_version_failover">Tried automatically if this one fails</string>
+    <string name="p2_version_failed">Didn\'t load</string>
+    <string name="p2_channel_number">Ch %1$d</string>
+    <string name="p2_no_channels">No channels to show.</string>
+    <string name="p2_mute">Mute</string>
+    <string name="p2_unmute">Unmute</string>
+
+    <!-- Status chip. -->
+    <string name="p2_chip_live">LIVE</string>
+    <string name="p2_chip_behind">\u2212%1$s</string>
+
+    <!-- Error panels. -->
+    <string name="p2_connection_limit_title">Connection limit reached</string>
+    <string name="p2_connection_limit_counts">%1$d of %2$d connections in use. Stop a stream on another device to watch here.</string>
+    <string name="p2_connection_limit_unknown">All connections on this account are in use. Stop a stream on another device to watch here.</string>
+    <string name="p2_account_expired_message">Renew your subscription with your provider, then refresh the playlist.</string>
+    <string name="p2_failed_tried_one">Tried 1 other version. None would start.</string>
+    <string name="p2_failed_tried_many">Tried %1$d other versions. None would start.</string>
+    <string name="p2_switch_channel">Switch channel</string>
+    <string name="p2_open_settings">Open Settings</string>
+    <string name="p2_close_player">Close player</string>
+</resources>

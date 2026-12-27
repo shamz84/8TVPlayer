@@ -14,7 +14,23 @@ object OnboardingText {
         OnboardingError.Network -> R.string.onboarding_error_network
         OnboardingError.InvalidInput -> R.string.onboarding_error_invalid_input
         OnboardingError.AccountExpired -> R.string.onboarding_error_account_expired
+        OnboardingError.CredentialsRejected -> R.string.onboarding_error_credentials_rejected
+        OnboardingError.ConnectionLimit -> R.string.onboarding_error_connection_limit
         OnboardingError.Other -> R.string.onboarding_error_other
+    }
+
+    /** Short heading of an error card. */
+    @StringRes
+    fun errorTitle(error: OnboardingError): Int = when (error) {
+        OnboardingError.NotFoundOrNotShared -> R.string.onboarding_error_title_not_found_or_not_shared
+        OnboardingError.NotShared -> R.string.onboarding_error_title_not_shared
+        OnboardingError.QuotaExceeded -> R.string.onboarding_error_title_quota_exceeded
+        OnboardingError.Network -> R.string.onboarding_error_title_network
+        OnboardingError.InvalidInput -> R.string.onboarding_error_title_invalid_input
+        OnboardingError.AccountExpired -> R.string.onboarding_error_title_account_expired
+        OnboardingError.CredentialsRejected -> R.string.onboarding_error_title_credentials_rejected
+        OnboardingError.ConnectionLimit -> R.string.onboarding_error_title_connection_limit
+        OnboardingError.Other -> R.string.onboarding_error_title_other
     }
 
     /** Hint for the Drive field. Hints taking a count use the entered ID length as `%1$d`. */

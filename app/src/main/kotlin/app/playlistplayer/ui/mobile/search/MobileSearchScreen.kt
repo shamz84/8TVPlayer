@@ -8,10 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -38,15 +47,19 @@ import app.playlistplayer.ui.mobile.MobileDimens
 import app.playlistplayer.ui.mobile.MobileEmpty
 import app.playlistplayer.ui.mobile.MobileError
 import app.playlistplayer.ui.mobile.MobileLoading
+import app.playlistplayer.ui.mobile.vod.LibraryPosterCard
+import app.playlistplayer.ui.mobile.vod.quantityString
 
 object MobileSearchTags {
     const val FIELD = "mobile.search.field"
     const val RESULTS = "mobile.search.results"
+    const val COUNT = "mobile.search.count"
 }
 
 /**
  * Phone global search (U11): the same [SearchViewModel] as TV. A query field with a clear
- * action, then Live / Movies / Series sections, each with a row per playlist under its name.
+ * action, an "N results" line, then Live / Movies / TV Shows sections as one flat grid: results of
+ * every playlist together, each labelled "· playlist name".
  */
 @Composable
 fun MobileSearchScreen(
@@ -54,13 +67,15 @@ fun MobileSearchScreen(
     onPlayChannel: (LiveHit) -> Unit,
     onOpenTitle: (VodHit) -> Unit,
     modifier: Modifier = Modifier,
+    /** False when the shell's header hosts the search box (it then drives [SearchViewModel.onQueryChange]). */
+    showQueryField: Boolean = true,
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val clearLabel = stringResource(R.string.search_clear)
     Column(modifier = modifier.fillMaxSize()) {
-        OutlinedTextField(
+        if (showQueryField) OutlinedTextField(
             value = query,
             onValueChange = viewModel::onQueryChange,
             label = { Text(stringResource(R.string.search_field_label)) },
@@ -107,32 +122,55 @@ fun MobileSearchScreen(
 
 @Composable
 private fun MobileResultsList(sections: List<SearchSection>, onPlayChannel: (LiveHit) -> Unit, onOpenTitle: (VodHit) -> Unit) {
-    LazyColumn(
+    val total = MobileSearchResults.count(sections)
+    val fullWidth: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(MobileDimens.PosterWidth),
         modifier = Modifier.fillMaxSize().testTag(MobileSearchTags.RESULTS),
-        contentPadding = PaddingValues(bottom = UiTokens.SpaceXl),
+        contentPadding = PaddingValues(start = MobileDimens.ScreenPadding, end = MobileDimens.ScreenPadding, bottom = UiTokens.SpaceXl),
+        horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
         verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceM),
     ) {
+        item(key = "count", span = fullWidth) {
+            Text(
+                text = quantityString(R.plurals.p3_search_results, total),
+                style = MaterialTheme.typography.bodyMedium,
+                color = UiTokens.OnSurfaceMuted,
+                modifier = Modifier.testTag(MobileSearchTags.COUNT).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         for (section in sections) {
-            item(key = "section:${section.kind}") { MobileRowHeading(mobileSectionTitle(section.kind), large = true) }
+            item(key = "section:${section.kind}", span = fullWidth) {
+                Text(
+                    text = mobileSectionTitle(section.kind),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = UiTokens.OnBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             when (section) {
-                is SearchSection.Live -> items(section.groups, key = { "live:${it.playlist.id}" }) { group ->
-                    Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
-                        MobileRowHeading(group.playlist.name)
-                        MobileCardRow {
-                            items(group.hits, key = { "${it.playlistId}:${it.ordinal}" }) { hit ->
-                                MobileChannelCard(name = hit.name, subtitle = hit.groupName, logo = hit.logo, onClick = { onPlayChannel(hit) })
-                            }
+                is SearchSection.Live -> item(key = "live:row", span = fullWidth) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
+                        items(MobileSearchResults.live(section), key = { "${it.hit.playlistId}:${it.hit.ordinal}" }) { flat ->
+                            MobileChannelCard(
+                                name = flat.hit.name,
+                                subtitle = MobileSearchResults.liveSubtitle(flat.hit.groupName, flat.playlistName),
+                                logo = flat.hit.logo,
+                                onClick = { onPlayChannel(flat.hit) },
+                            )
                         }
                     }
                 }
-                is SearchSection.Titles -> items(section.groups, key = { "${section.kind}:${it.playlist.id}" }) { group ->
-                    Column(verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
-                        MobileRowHeading(group.playlist.name)
-                        MobileCardRow {
-                            items(group.hits, key = { it.titleKey }) { hit ->
-                                MobilePosterCard(title = hit.title, subtitle = hit.year?.toString(), posterUrl = hit.posterUrl, onClick = { onOpenTitle(hit) })
-                            }
-                        }
+                is SearchSection.Titles -> items(
+                    MobileSearchResults.titles(section),
+                    key = { "${section.kind}:${it.hit.playlistId}:${it.hit.titleKey}" },
+                ) { flat ->
+                    with(MobileSearchResults) {
+                        LibraryPosterCard(
+                            card = flat.hit.toCard(),
+                            onClick = { onOpenTitle(flat.hit) },
+                            subtitle = titleSubtitle(flat.hit.year, flat.playlistName),
+                        )
                     }
                 }
             }

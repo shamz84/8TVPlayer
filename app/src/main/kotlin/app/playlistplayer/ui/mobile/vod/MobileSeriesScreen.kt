@@ -3,6 +3,14 @@ package app.playlistplayer.ui.mobile.vod
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.Alignment
+import app.playlistplayer.feature.vod.SeriesResume
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,13 +62,17 @@ import app.playlistplayer.ui.common.qualityLabel
 object MobileSeriesTags {
     const val SEASONS = "mobile.series.seasons"
     const val EPISODES = "mobile.series.episodes"
+    const val PLAY = "mobile.series.play"
+    const val START_OVER = "mobile.series.startover"
+    const val MARK_WATCHED = "mobile.series.markwatched"
     fun episode(key: EpisodeKey) = "mobile.series.episode.${key.season}.${key.episode}"
 }
 
 /**
- * Series on phone (R16) over [SeriesViewModel]: header, favourite, filter chips, the source
- * "Versions" sheet, season tabs and the episode list. Tapping an episode plays it with the sticky
- * version; an episode with several sources offers its own versions sheet.
+ * Series on phone (R16) over [SeriesViewModel]: header ("year · genre · N seasons"), Resume / Play,
+ * Start over, favourite, mark watched, filter chips, the source "Versions" sheet, season tabs and
+ * the episode list. Tapping an episode (or its play button) plays it with the sticky version; an
+ * episode with several sources offers its own versions sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +81,7 @@ fun MobileSeriesScreen(viewModel: SeriesViewModel, onPlay: (PlaybackRequest) -> 
     val scope = rememberCoroutineScope()
     var versionsOpen by remember { mutableStateOf(false) }
     var episodeVersions by remember { mutableStateOf<EpisodeKey?>(null) }
+    val target by viewModel.resumeTarget.collectAsStateWithLifecycle()
 
     MobileUiState(state = MobileVodStates.series(state, stringResource(R.string.vod_title_not_found)), modifier = modifier) { s ->
         LazyColumn(
@@ -78,12 +91,15 @@ fun MobileSeriesScreen(viewModel: SeriesViewModel, onPlay: (PlaybackRequest) -> 
         ) {
             item { SeriesHeader(s) }
             item {
-                Row(modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding), horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS)) {
-                    FavouriteButton(s.isFavourite, viewModel::toggleFavourite)
-                    if (s.versions.size > 1) {
-                        OutlinedButton(onClick = { versionsOpen = true }) { Text(stringResource(R.string.mobile_versions_button, s.versions.size)) }
-                    }
-                }
+                SeriesActions(
+                    s = s,
+                    target = target,
+                    onPlayTarget = { t -> scope.launch { viewModel.playbackRequest(t.key, resume = t.resume)?.let(onPlay) } },
+                    onStartOver = { scope.launch { viewModel.startOverRequest()?.let(onPlay) } },
+                    onMarkWatched = { t -> viewModel.toggleWatched(t.key) },
+                    onToggleFavourite = viewModel::toggleFavourite,
+                    onVersions = { versionsOpen = true },
+                )
             }
             s.playError?.let { error -> item { PlayErrorText(error) } }
             item { MobileChipRow(stringResource(R.string.vod_filter_language), s.languageChips, { languageLabel(it) }, viewModel::selectLanguage) }
@@ -125,6 +141,8 @@ fun MobileSeriesScreen(viewModel: SeriesViewModel, onPlay: (PlaybackRequest) -> 
                             row = row,
                             onPlay = { scope.launch { viewModel.playbackRequest(row.key)?.let(onPlay) } },
                             onVersions = { episodeVersions = row.key },
+                            onToggleWatched = { viewModel.toggleWatched(row.key) },
+                            onResetProgress = { viewModel.resetProgress(row.key) },
                         )
                     }
                 }
@@ -166,7 +184,7 @@ private fun SeriesHeader(s: SeriesUiState) {
         Poster(url = s.posterUrl, width = MobileDimens.DetailPosterWidth)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceXs)) {
             Text(s.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            val meta = listOfNotNull(s.year?.toString(), s.genre).joinToString("  ·  ")
+            val meta = seriesHeaderLine(s.year, s.genre, MobileVodMeta.seasonCount(s.seasons))
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodyMedium, color = UiTokens.OnSurfaceMuted)
             s.plot?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis) }
         }
@@ -174,7 +192,7 @@ private fun SeriesHeader(s: SeriesUiState) {
 }
 
 @Composable
-private fun EpisodeItem(row: EpisodeRow, onPlay: () -> Unit, onVersions: () -> Unit) {
+private fun EpisodeItem(row: EpisodeRow, onPlay: () -> Unit, onVersions: () -> Unit, onToggleWatched: () -> Unit, onResetProgress: () -> Unit) {
     val version = row.versions.firstOrNull { it.id == row.selectedVersionId }
     val headline = stringResource(R.string.vod_episode, row.key.episode) + (row.title?.let { "  ·  $it" } ?: "")
     val supporting = listOfNotNull(
@@ -188,6 +206,7 @@ private fun EpisodeItem(row: EpisodeRow, onPlay: () -> Unit, onVersions: () -> U
         },
     ).joinToString("  ·  ")
     val versionsDescription = stringResource(R.string.mobile_episode_versions, row.key.episode)
+    val playDescription = stringResource(R.string.p3_episode_play, row.key.episode)
     ListItem(
         headlineContent = { Text(headline, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
@@ -199,20 +218,111 @@ private fun EpisodeItem(row: EpisodeRow, onPlay: () -> Unit, onVersions: () -> U
                 }
             }
         },
-        trailingContent = if (row.versions.size > 1) {
-            {
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (row.versions.size > 1) {
+                    TextButton(
+                        onClick = onVersions,
+                        modifier = Modifier
+                            .sizeIn(minWidth = MobileDimens.MinTouchTarget, minHeight = MobileDimens.MinTouchTarget)
+                            .semantics { contentDescription = versionsDescription },
+                    ) { Text(row.versions.size.toString() + " ▾") }
+                }
                 TextButton(
-                    onClick = onVersions,
+                    onClick = onPlay,
                     modifier = Modifier
                         .sizeIn(minWidth = MobileDimens.MinTouchTarget, minHeight = MobileDimens.MinTouchTarget)
-                        .semantics { contentDescription = versionsDescription },
-                ) { Text(row.versions.size.toString() + " ▾") }
+                        .semantics { contentDescription = playDescription },
+                ) { Text("▶") }
+                EpisodeMenu(row, onToggleWatched, onResetProgress)
             }
-        } else {
-            null
         },
         modifier = Modifier
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.vod_play), onClick = onPlay)
             .testTag(MobileSeriesTags.episode(row.key)),
     )
+}
+
+/** Per-episode "⋯" menu: mark watched / unwatched, and reset the saved position of an unfinished one. */
+@Composable
+private fun EpisodeMenu(row: EpisodeRow, onToggleWatched: () -> Unit, onResetProgress: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val description = stringResource(R.string.p3_episode_actions, row.key.episode)
+    Box {
+        TextButton(
+            onClick = { open = true },
+            modifier = Modifier
+                .sizeIn(minWidth = MobileDimens.MinTouchTarget, minHeight = MobileDimens.MinTouchTarget)
+                .semantics { contentDescription = description },
+        ) { Text("⋯") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(if (row.watched) R.string.p3_episode_mark_unwatched else R.string.p3_episode_mark_watched)) },
+                onClick = {
+                    open = false
+                    onToggleWatched()
+                },
+            )
+            if (!row.watched && row.progressFraction != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.p3_episode_reset_progress)) },
+                    onClick = {
+                        open = false
+                        onResetProgress()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Main actions of a show: Resume / Play of the target episode (the one in progress, else the next
+ * unwatched), Start over from the first episode, favourite, mark the target watched, and Versions.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeriesActions(
+    s: SeriesUiState,
+    target: SeriesResume.Target?,
+    onPlayTarget: (SeriesResume.Target) -> Unit,
+    onStartOver: () -> Unit,
+    onMarkWatched: (SeriesResume.Target) -> Unit,
+    onToggleFavourite: () -> Unit,
+    onVersions: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.padding(horizontal = MobileDimens.ScreenPadding),
+        horizontalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.SpaceS),
+    ) {
+        if (target != null) {
+            val season = target.key.season
+            val episode = target.key.episode
+            Button(
+                onClick = { onPlayTarget(target) },
+                modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileSeriesTags.PLAY),
+            ) {
+                Text(stringResource(if (target.resume) R.string.p3_series_resume_episode else R.string.p3_series_play_episode, season, episode))
+            }
+            if (target.startOverUseful) {
+                OutlinedButton(
+                    onClick = onStartOver,
+                    modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileSeriesTags.START_OVER),
+                ) { Text(stringResource(R.string.vod_start_over)) }
+            }
+        }
+        FavouriteButton(s.isFavourite, onToggleFavourite)
+        if (target != null) {
+            OutlinedButton(
+                onClick = { onMarkWatched(target) },
+                modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget).testTag(MobileSeriesTags.MARK_WATCHED),
+            ) { Text(stringResource(R.string.p3_series_mark_watched, target.key.season, target.key.episode)) }
+        }
+        if (s.versions.size > 1) {
+            OutlinedButton(onClick = onVersions, modifier = Modifier.sizeIn(minHeight = MobileDimens.MinTouchTarget)) {
+                Text(stringResource(R.string.mobile_versions_button, s.versions.size))
+            }
+        }
+    }
 }

@@ -40,6 +40,10 @@ interface VodTitleIndex {
 
     suspend fun page(playlistId: Long, kind: VodKind, order: TitleOrder, hidden: Set<String>, offset: Int, limit: Int): List<VodTitleEntity>
     suspend fun count(playlistId: Long, kind: VodKind, hidden: Set<String>): Int
+
+    /** Titles whose normalised title holds every word of [normalizedQuery] in order, in [order]. */
+    suspend fun search(playlistId: Long, kind: VodKind, normalizedQuery: String, order: TitleOrder, hidden: Set<String>, offset: Int, limit: Int): List<VodTitleEntity>
+    suspend fun searchCount(playlistId: Long, kind: VodKind, normalizedQuery: String, hidden: Set<String>): Int
     suspend fun titleForItem(playlistId: Long, kind: VodKind, itemId: String): VodTitleEntity?
     suspend fun items(playlistId: Long, titleKey: String): List<VodTitleItemEntity>
     suspend fun titles(playlistId: Long, kind: VodKind, keys: Collection<String>, hidden: Set<String>): List<VodTitleEntity>
@@ -74,6 +78,12 @@ class RoomVodTitleIndex(private val store: VodTitleStore) : VodTitleIndex {
         store.page(playlistId, kind.name, order, hidden, offset, limit)
 
     override suspend fun count(playlistId: Long, kind: VodKind, hidden: Set<String>) = store.count(playlistId, kind.name, hidden)
+
+    override suspend fun search(playlistId: Long, kind: VodKind, normalizedQuery: String, order: TitleOrder, hidden: Set<String>, offset: Int, limit: Int) =
+        store.search(playlistId, kind.name, normalizedQuery, order, hidden, offset, limit)
+
+    override suspend fun searchCount(playlistId: Long, kind: VodKind, normalizedQuery: String, hidden: Set<String>) =
+        store.searchCount(playlistId, kind.name, normalizedQuery, hidden)
 
     override suspend fun titleForItem(playlistId: Long, kind: VodKind, itemId: String) = store.titleForItem(playlistId, kind.name, itemId)
 
@@ -140,6 +150,31 @@ class InMemoryVodTitleIndex : VodTitleIndex {
     }
 
     override suspend fun count(playlistId: Long, kind: VodKind, hidden: Set<String>): Int = visible(playlistId, kind, hidden).size
+
+    override suspend fun search(playlistId: Long, kind: VodKind, normalizedQuery: String, order: TitleOrder, hidden: Set<String>, offset: Int, limit: Int): List<VodTitleEntity> {
+        val rank: (VodTitleEntity) -> Int = when (order) {
+            TitleOrder.ADDED -> VodTitleEntity::addedRank
+            TitleOrder.NAME -> VodTitleEntity::azRank
+            TitleOrder.YEAR -> VodTitleEntity::yearRank
+        }
+        return matching(playlistId, kind, normalizedQuery, hidden).sortedBy(rank).drop(offset).take(limit)
+    }
+
+    override suspend fun searchCount(playlistId: Long, kind: VodKind, normalizedQuery: String, hidden: Set<String>): Int =
+        matching(playlistId, kind, normalizedQuery, hidden).size
+
+    /** Same rule as the SQL `LIKE '%w1%w2%'`: every word of the query, in order, inside the normalised title. */
+    private fun matching(playlistId: Long, kind: VodKind, normalizedQuery: String, hidden: Set<String>): List<VodTitleEntity> {
+        val pattern = VodTitleStore.likePattern(normalizedQuery) ?: return emptyList()
+        val words = pattern.split('%').filter { it.isNotEmpty() }
+        return visible(playlistId, kind, hidden).filter { title ->
+            var from = 0
+            words.all { word ->
+                val at = title.normalizedTitle.indexOf(word, from)
+                if (at < 0) false else { from = at + word.length; true }
+            }
+        }
+    }
 
     override suspend fun titleForItem(playlistId: Long, kind: VodKind, itemId: String): VodTitleEntity? {
         val e = entry(playlistId) ?: return null

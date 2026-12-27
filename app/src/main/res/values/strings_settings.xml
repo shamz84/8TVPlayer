@@ -39,6 +39,9 @@
     <string name="settings_health_cached">Refresh failed. Using cached copy from %1$s</string>
     <string name="settings_health_cached_undated">Refresh failed. Using the cached copy</string>
     <string name="settings_health_failed">Sync failed. No channels loaded</string>
+    <string name="settings_file_updated">Playlist file updated %1$s</string>
+    <string name="settings_file_downloaded">Playlist downloaded %1$s</string>
+    <string name="settings_last_checked">Last checked %1$s</string>
     <string name="settings_account_status">Account: %1$s</string>
     <string name="settings_account_expires">Expires %1$s</string>
     <string name="settings_account_no_expiry">No expiry date</string>
@@ -81,6 +84,12 @@
     <string name="settings_playback_match_frame_rate_description">Switch the display to the video\'s frame rate</string>
     <string name="settings_playback_tunneling">Tunneled playback</string>
     <string name="settings_playback_tunneling_description">Smoother video on supported devices</string>
+    <string name="settings_pause_buffer">Pause live TV</string>
+    <string name="settings_pause_buffer_description">Keeps the stream on this device while paused so you can resume and rewind to where you paused. Uses storage only while paused. Select to change the size.</string>
+    <string name="settings_pause_buffer_off">Off</string>
+    <string name="settings_pause_buffer_small">Small (256 MB)</string>
+    <string name="settings_pause_buffer_medium">Medium (512 MB)</string>
+    <string name="settings_pause_buffer_large">Large (1 GB)</string>
     <string name="settings_playback_show_clock">Show clock while watching</string>
     <string name="settings_playback_show_clock_description">A small transparent clock in the top corner of the video</string>
     <string name="settings_playback_show_video_info">Show live video information</string>

@@ -2,6 +2,7 @@ package app.playlistplayer.feature.live
 
 import app.playlistplayer.core.player.PlaybackError
 import app.playlistplayer.core.player.PlaybackState
+import app.playlistplayer.core.player.timeshift.TimeshiftState
 import app.playlistplayer.core.sync.epg.GuideProgramme
 import app.playlistplayer.core.sync.epg.NowNext
 import app.playlistplayer.feature.vod.MainDispatcherRule
@@ -32,7 +33,7 @@ class LivePlayerViewModelTest {
 
     private val driver = FakePlayerDriver()
     private var now = utc("2026-10-29T19:40:00Z")
-    private val airing = GuideProgramme(77, "The Celebrity Traitors", null, utc("2026-10-29T19:00:00Z"), utc("2026-10-29T20:05:00Z"))
+    private val airing = GuideProgramme(77, "The Celebrity Traitors", "Contestants face a new mission.",utc("2026-10-29T19:00:00Z"), utc("2026-10-29T20:05:00Z"))
     private val next = GuideProgramme(78, "News", null, utc("2026-10-29T20:05:00Z"), utc("2026-10-29T20:30:00Z"))
     private val nowNext = NowNextSource { _, ordinal -> if (ordinal == hd.ordinal) NowNext(airing, next, NowNext.Source.ROOM) else NowNext.NONE }
     private val coordinator = LivePlaybackCoordinator(source, accounts, amsterdam, FakePreferences(), versionPrefs, InMemoryLastChannelStore())
@@ -58,6 +59,66 @@ class LivePlayerViewModelTest {
         assertThat(s.nowNext?.now?.title).isEqualTo("The Celebrity Traitors")
         assertThat(s.nowNext?.next?.title).isEqualTo("News")
         assertThat(s.nowNext?.progress).isWithin(0.01f).of(40f / 65f)
+    }
+
+    @Test
+    fun `pause is offered only when the pause buffer is on and keeps the overlay up`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.togglePause()
+        assertThat(driver.pauseLives).isEqualTo(0)
+        assertThat(vm.state.value.paused).isFalse()
+
+        driver.timeshiftState.value = TimeshiftState(enabled = true)
+        advanceUntilIdle()
+        assertThat(vm.state.value.canPause).isTrue()
+        vm.togglePause()
+        assertThat(driver.pauseLives).isEqualTo(1)
+        assertThat(vm.state.value.paused).isTrue()
+        // The overlay does not auto-hide while paused.
+        advanceTimeBy(60_000)
+        assertThat(vm.state.value.overlayVisible).isTrue()
+
+        vm.togglePause()
+        assertThat(driver.paused).isFalse()
+        assertThat(vm.state.value.paused).isFalse()
+    }
+
+    @Test
+    fun `a pause that cannot keep the stream leaves playback running`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        driver.timeshiftState.value = TimeshiftState(enabled = true)
+        driver.pauseLiveResult = false
+        advanceUntilIdle()
+        vm.togglePause()
+        assertThat(vm.state.value.paused).isFalse()
+    }
+
+    @Test
+    fun `skip and go live act only while the stream is being kept, and tuning clears the pause`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.skip(-10_000)
+        vm.goLive()
+        assertThat(driver.skips).isEmpty()
+        assertThat(driver.goLives).isEqualTo(0)
+
+        driver.timeshiftState.value = TimeshiftState(enabled = true, recording = true, behindLiveMs = 20_000, canSkipBackMs = 15_000)
+        advanceUntilIdle()
+        vm.togglePause()
+        assertThat(vm.state.value.paused).isTrue()
+        vm.skip(-10_000)
+        assertThat(driver.skips).containsExactly(-10_000L)
+        assertThat(vm.state.value.paused).isFalse()
+
+        vm.togglePause()
+        vm.channelUp()
+        advanceUntilIdle()
+        assertThat(vm.state.value.paused).isFalse()
+
+        vm.goLive()
+        assertThat(driver.goLives).isEqualTo(1)
     }
 
     @Test
@@ -190,6 +251,8 @@ class LivePlayerViewModelTest {
         val event = vm.events.first() as LivePlayerEvent.StartCatchup
         assertThat(event.request.programmeStartMillis).isEqualTo(airing.startMillis)
         assertThat(event.request.channel).isEqualTo(hd)
+        assertThat(event.request.description).isEqualTo("Contestants face a new mission.")
+        assertThat(vm.state.value.nowNext?.now?.description).isEqualTo("Contestants face a new mission.")
 
         val playback = (CatchupPlaybackController(accounts, amsterdam, FakePreferences(), clock = { now }).start(event.request) as CatchupStart.Started).playback
         assertThat(playback.isRestart).isTrue()

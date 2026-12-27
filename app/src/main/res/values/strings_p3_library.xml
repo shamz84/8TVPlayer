@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phone library: poster cards, headers, detail actions -->
+    <plurals name="p3_seasons">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
+    <string name="p3_card_watched">Watched</string>
+    <string name="p3_card_favourite">Favourite</string>
+    <string name="p3_card_trending">Trending</string>
+    <string name="p3_more_actions">More actions</string>
+
+    <!-- Movie detail -->
+    <string name="p3_movie_watched_toggle_on">Mark as unwatched</string>
+    <string name="p3_movie_watched_toggle_off">Mark as watched</string>
+    <string name="p3_versions_inline_title">Versions (%1$d)</string>
+
+    <!-- Series detail -->
+    <string name="p3_series_resume_episode">Resume S%1$d E%2$d</string>
+    <string name="p3_series_play_episode">Play S%1$d E%2$d</string>
+    <string name="p3_series_mark_watched">Mark S%1$d E%2$d watched</string>
+    <string name="p3_episode_play">Play episode %1$d</string>
+    <string name="p3_episode_mark_watched">Mark episode as watched</string>
+    <string name="p3_episode_mark_unwatched">Mark episode as unwatched</string>
+    <string name="p3_episode_reset_progress">Reset episode progress</string>
+    <string name="p3_episode_actions">Actions for episode %1$d</string>
+
+    <!-- Search -->
+    <plurals name="p3_search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+</resources>
